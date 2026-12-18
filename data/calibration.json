@@ -1,0 +1,11 @@
+{
+ "note": "efficiency = measured effective bandwidth / spec-sheet bandwidth. 0.30 is a starting assumption; replace it with the median of the machines you test (spec-sheet bandwidth = memory MT/s x 8 bytes x 2 channels / 1000). Machines marked sample are placeholders until you test real PCs.",
+ "efficiency": 0.30,
+ "machines": [
+  {"name": "Reference laptop (your study)", "decode_gbps": 23.6, "sample": false},
+  {"name": "Older office PC (DDR4-2666)", "decode_gbps": 12.8, "sample": true},
+  {"name": "Budget desktop (DDR4-3200)", "decode_gbps": 15.4, "sample": true},
+  {"name": "Gaming desktop (DDR5-6000)", "decode_gbps": 28.8, "sample": true},
+  {"name": "Thin laptop (LPDDR5X-7500)", "decode_gbps": 36.0, "sample": true}
+ ]
+}

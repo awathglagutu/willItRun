@@ -1,0 +1,416 @@
+{
+ "version": 1,
+ "built": "2026-12-15 18:24",
+ "source": "SLM_Bench full_n200: 200 records per task, seed 42, Q4_K_M, 8 threads",
+ "reference_machine": {
+  "name": "Reference laptop (AMD Ryzen, 8 cores, 16 GB)",
+  "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+  "cores": 8,
+  "ram_gb": 16,
+  "decode_gbps": 23.6,
+  "prefill_gbps": 131.2
+ },
+ "tasks": {
+  "summarise": {
+   "label": "Summarise emails & PDFs",
+   "metric": "ROUGE-Lsum",
+   "threshold": 0.25,
+   "job": "summarise a 1-page article",
+   "prompt_tokens": 780,
+   "output_tokens": 69
+  },
+  "extract": {
+   "label": "Pull info from documents",
+   "metric": "relaxed pair F1",
+   "threshold": 0.2,
+   "job": "pull info from 1 document",
+   "prompt_tokens": 353,
+   "output_tokens": 218
+  },
+  "redact": {
+   "label": "Hide personal details",
+   "metric": "F1 (model + rules)",
+   "threshold": 0.7,
+   "job": "hide personal details in 1 document",
+   "prompt_tokens": 292,
+   "output_tokens": 113
+  }
+ },
+ "models": [
+  {
+   "id": "llama321binstructq4km",
+   "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+   "name": "Llama 3.2 1B",
+   "params_b": 1.0,
+   "quant": "Q4_K_M",
+   "file_mb": 770.3,
+   "match": [
+    "llama321binstructq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.0,
+     "ci": [
+      0.0,
+      0.0
+     ],
+     "extra": {
+      "valid_json": 0.0
+     }
+    },
+    "redact": {
+     "score": 0.6799557032115171,
+     "ci": [
+      0.6092151639344262,
+      0.7500075392038601
+     ],
+     "extra": {
+      "valid_json": 0.175,
+      "leakage": 0.1550712489522213,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.28443906614541814,
+     "ci": [
+      0.27196729263841707,
+      0.29678899642897527
+     ],
+     "extra": {
+      "rouge1": 0.3890546115274804,
+      "structure_ok": 0.95
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 28.362473866714843,
+     "prefill_tps": 181.12227568441668,
+     "ttft_s": 2.00023847700013,
+     "total_s": 8.078692733500029,
+     "prompt_tokens": 362.035,
+     "output_tokens": 173.4,
+     "peak_rss_mb": 1641.546875
+    },
+    "redact": {
+     "decode_tps": 28.260265004763085,
+     "prefill_tps": 180.79396645663292,
+     "ttft_s": 1.666303001500164,
+     "total_s": 13.278366793000023,
+     "prompt_tokens": 301.11,
+     "output_tokens": 329.16,
+     "peak_rss_mb": 1366.79296875
+    },
+    "summarise": {
+     "decode_tps": 28.07973418697017,
+     "prefill_tps": 174.35389533337454,
+     "ttft_s": 4.540765208999692,
+     "total_s": 7.013901155999665,
+     "prompt_tokens": 785.41,
+     "output_tokens": 70.445,
+     "peak_rss_mb": 1514.75390625
+    }
+   }
+  },
+  {
+   "id": "qwen2515binstructq4km",
+   "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+   "name": "Qwen2.5 1.5B",
+   "params_b": 1.5,
+   "quant": "Q4_K_M",
+   "file_mb": 1065.6,
+   "match": [
+    "qwen2515binstructq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.17384240454914704,
+     "ci": [
+      0.13949612691792043,
+      0.21239241379833318
+     ],
+     "extra": {
+      "valid_json": 0.65
+     }
+    },
+    "redact": {
+     "score": 0.7551686615886832,
+     "ci": [
+      0.7040808379426537,
+      0.8004291845493563
+     ],
+     "extra": {
+      "valid_json": 0.915,
+      "leakage": 0.08116792400111764,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.2806720618697966,
+     "ci": [
+      0.2666874551839748,
+      0.29426313646315655
+     ],
+     "extra": {
+      "rouge1": 0.37979176425802696,
+      "structure_ok": 0.48
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 23.92824202212949,
+     "prefill_tps": 136.21710392779937,
+     "ttft_s": 2.544922339999721,
+     "total_s": 11.923797720499897,
+     "prompt_tokens": 346.19,
+     "output_tokens": 225.42,
+     "peak_rss_mb": 1916.6328125
+    },
+    "redact": {
+     "decode_tps": 23.489650701643463,
+     "prefill_tps": 135.19649385000258,
+     "ttft_s": 2.1169877134998023,
+     "total_s": 4.862664982999922,
+     "prompt_tokens": 286.14,
+     "output_tokens": 65.495,
+     "peak_rss_mb": 1657.765625
+    },
+    "summarise": {
+     "decode_tps": 22.89772878905779,
+     "prefill_tps": 134.35468235409863,
+     "ttft_s": 5.804504709000103,
+     "total_s": 10.010380361000207,
+     "prompt_tokens": 776.355,
+     "output_tokens": 97.305,
+     "peak_rss_mb": 1772.91015625
+    }
+   }
+  },
+  {
+   "id": "llama323binstructq4km",
+   "file": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+   "name": "Llama 3.2 3B",
+   "params_b": 3.0,
+   "quant": "Q4_K_M",
+   "file_mb": 1925.8,
+   "match": [
+    "llama323binstructq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.1727515583259127,
+     "ci": [
+      0.1297130799461056,
+      0.21567102265559487
+     ],
+     "extra": {
+      "valid_json": 0.51
+     }
+    },
+    "redact": {
+     "score": 0.7840531561461794,
+     "ci": [
+      0.7450090750543674,
+      0.8224922082694961
+     ],
+     "extra": {
+      "valid_json": 0.89,
+      "leakage": 0.07683710533668622,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.29347269715627716,
+     "ci": [
+      0.2812922918589014,
+      0.30604623790454805
+     ],
+     "extra": {
+      "rouge1": 0.40565774309969316,
+      "structure_ok": 0.965
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 5.476178497286895,
+     "prefill_tps": 64.87036522848918,
+     "ttft_s": 5.583176398000141,
+     "total_s": 55.907528862500115,
+     "prompt_tokens": 362.15,
+     "output_tokens": 276.555,
+     "peak_rss_mb": 2967.8515625
+    },
+    "redact": {
+     "decode_tps": 11.653041904980551,
+     "prefill_tps": 64.9409634250862,
+     "ttft_s": 4.649200042500306,
+     "total_s": 8.766906168500027,
+     "prompt_tokens": 301.885,
+     "output_tokens": 48.835,
+     "peak_rss_mb": 2887.39453125
+    },
+    "summarise": {
+     "decode_tps": 11.24436947531485,
+     "prefill_tps": 63.97581916490526,
+     "ttft_s": 12.327211477499295,
+     "total_s": 19.258235948999754,
+     "prompt_tokens": 785.41,
+     "output_tokens": 78.935,
+     "peak_rss_mb": 2950.328125
+    }
+   }
+  },
+  {
+   "id": "qwen253binstructq4km",
+   "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+   "name": "Qwen2.5 3B",
+   "params_b": 3.0,
+   "quant": "Q4_K_M",
+   "file_mb": 2007.4,
+   "match": [
+    "qwen253binstructq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.19349593495934958,
+     "ci": [
+      0.15643539412277555,
+      0.23120847560126603
+     ],
+     "extra": {
+      "valid_json": 0.675
+     }
+    },
+    "redact": {
+     "score": 0.7787056367432149,
+     "ci": [
+      0.739957301752952,
+      0.8146654791360984
+     ],
+     "extra": {
+      "valid_json": 0.945,
+      "leakage": 0.04177144453758033,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.2526017826918829,
+     "ci": [
+      0.24144702750334668,
+      0.26414000514143005
+     ],
+     "extra": {
+      "rouge1": 0.35683593808220054,
+      "structure_ok": 0.765
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 12.361733479479058,
+     "prefill_tps": 66.26989738760048,
+     "ttft_s": 5.236642717499344,
+     "total_s": 23.426141703499454,
+     "prompt_tokens": 346.245,
+     "output_tokens": 225.71,
+     "peak_rss_mb": 2893.4296875
+    },
+    "redact": {
+     "decode_tps": 12.34889573972012,
+     "prefill_tps": 65.74232865932679,
+     "ttft_s": 4.35402609099925,
+     "total_s": 10.177623723999423,
+     "prompt_tokens": 286.185,
+     "output_tokens": 72.915,
+     "peak_rss_mb": 2623.9375
+    },
+    "summarise": {
+     "decode_tps": 12.037963130907162,
+     "prefill_tps": 65.14169977668998,
+     "ttft_s": 11.957295001499661,
+     "total_s": 16.29233070750015,
+     "prompt_tokens": 776.38,
+     "output_tokens": 53.185,
+     "peak_rss_mb": 2687.52734375
+    }
+   }
+  },
+  {
+   "id": "qwen257binstructq4km",
+   "file": "qwen-2.5-7B-instruct-gguf-Q4-K-M.gguf",
+   "name": "Qwen2.5 7B",
+   "params_b": 7.0,
+   "quant": "Q4_K_M",
+   "file_mb": 4466.1,
+   "match": [
+    "qwen257binstructq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.2292134831460674,
+     "ci": [
+      0.20248573331092978,
+      0.2585044915402058
+     ],
+     "extra": {
+      "valid_json": 0.935
+     }
+    },
+    "redact": {
+     "score": 0.8325892857142856,
+     "ci": [
+      0.7990755259465115,
+      0.8643678160919539
+     ],
+     "extra": {
+      "valid_json": 0.995,
+      "leakage": 0.02039675887119307,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.2420713118563347,
+     "ci": [
+      0.23108265130143835,
+      0.2529922883273668
+     ],
+     "extra": {
+      "rouge1": 0.35484610691938584,
+      "structure_ok": 0.29
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 5.8703774535809625,
+     "prefill_tps": 30.318721971386058,
+     "ttft_s": 11.428271452999615,
+     "total_s": 43.22775989749942,
+     "prompt_tokens": 346.455,
+     "output_tokens": 187.675,
+     "peak_rss_mb": 5351.4375
+    },
+    "redact": {
+     "decode_tps": 0.997259806501761,
+     "prefill_tps": 29.40781379889789,
+     "ttft_s": 140.5444411964999,
+     "total_s": 188.5910983340002,
+     "prompt_tokens": 286.22,
+     "output_tokens": 48.915,
+     "peak_rss_mb": 5169.21484375
+    },
+    "summarise": {
+     "decode_tps": 5.68920580688558,
+     "prefill_tps": 30.207644255106306,
+     "ttft_s": 25.754365490499257,
+     "total_s": 33.595530235499176,
+     "prompt_tokens": 776.38,
+     "output_tokens": 45.61,
+     "peak_rss_mb": 5268.36328125
+    }
+   }
+  }
+ ]
+}

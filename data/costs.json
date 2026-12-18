@@ -1,0 +1,9 @@
+{
+ "note": "Assumptions for the cost comparison. Edit to match your situation.",
+ "electricity_rm_per_kwh": 0.50,
+ "extra_watts_while_running": 45,
+ "hours_per_day": 2,
+ "days_per_month": 30,
+ "subscription_rm_per_month": 95,
+ "subscription_label": "AI subscription (ChatGPT Plus or Claude Pro, about USD 20)"
+}

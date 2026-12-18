@@ -1,0 +1,13 @@
+id,name,kind,price_rm,cpu,cores,ram_gb,mem_type,mem_mts
+L1,Entry laptop,laptop,1900,4-core entry CPU,4,8,DDR4,3200
+L2,Student laptop,laptop,2400,6-core CPU,6,8,DDR4,3200
+L3,Mid-range laptop,laptop,3200,6-core CPU,6,16,DDR5,4800
+L4,Mid-range laptop (fast memory),laptop,3800,8-core CPU,8,16,LPDDR5,6400
+L5,Upper mid-range laptop,laptop,5200,8-core CPU,8,32,DDR5,5600
+L6,Creator laptop,laptop,6900,12-core CPU,12,32,LPDDR5X,7500
+D1,Office desktop,desktop,1600,4-core CPU,4,8,DDR4,2666
+D2,Budget desktop,desktop,2300,6-core CPU,6,16,DDR4,3200
+D3,Mid-range desktop,desktop,3000,6-core CPU,6,16,DDR5,5200
+D4,Upper mid-range desktop,desktop,4100,8-core CPU,8,32,DDR5,5600
+D5,High-end desktop,desktop,6500,12-core CPU,12,64,DDR5,6000
+D6,Workstation,desktop,8500,16-core CPU,16,64,DDR5,6000
