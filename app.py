@@ -11,14 +11,17 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
-from willitrun import analysis, buy, hardware, jobs, library, predict
+from willitrun import analysis, buy, hardware, images, jobs, library, predict, models
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json"}
+
+IMG_TYPES = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+             ".avif": "image/avif", ".gif": "image/gif", ".svg": "image/svg+xml"}
 
 _hw_cache = {"t": 0, "v": None}
 
@@ -92,8 +95,38 @@ class Handler(BaseHTTPRequestHandler):
                 tasks = [k for k in q.get("tasks", ",".join(cat["tasks"])).split(",") if k]
                 return self.send_json(analysis.build(get_hardware(), cat, library.scan(cat)["models"], tasks))
             if u.path == "/api/buy":
-                return self.send_json(buy.recommend(q.get("task", "summarise"), int(q.get("budget", 4500)),
-                                                    q.get("kind", "laptop"), catalogue()))
+                cat, hw = catalogue(), get_hardware()
+                prof = predict.machine_profile(hw, cat, library.load_settings().get("probe"))
+                own = {**prof, "ram_gb": hw.get("ram_gb") or 8} if q.get("own", "1") == "1" else None
+                tasks = [t for t in q.get("tasks", q.get("task", "summarise")).split(",") if t]
+                ids = [i for i in q.get("models", "").split(",") if i]
+                chosen = models.by_ids(models.pool(cat, library.scan(cat)["models"]), ids) if ids else None
+                return self.send_json(buy.recommend(tasks, int(q.get("budget", 4500)), q.get("kind", "laptop"),
+                                                    q.get("other") == "1", cat, own, chosen))
+            if u.path == "/api/models":
+                cat = catalogue()
+                inf = models.info()
+                return self.send_json({
+                    "tasks": [{"key": k, "label": t["label"], "metric": t["metric"], "threshold": t["threshold"]}
+                              for k, t in cat["tasks"].items()],
+                    "models": models.pool(cat, library.scan(cat)["models"]),
+                    "reference_label": inf.get("reference_label"), "reference_note": inf.get("reference_note"),
+                    "os_reserve_gb": buy.OS_RESERVE_GB,
+                    "pcs": [{"id": p["id"], "name": f"{p['brand']} {p['model']}".strip(), "kind": p["kind"], "platform": p["platform"], "ram_gb": p["ram_gb"],
+                             "price_rm": p["price_rm"]} for p in buy.load_pcs()]})
+            if u.path.startswith("/images/"):
+                parts = u.path.split("/", 3)
+                f = images.safe_path(parts[2], unquote(parts[3])) if len(parts) == 4 else None
+                if not f:
+                    return self.send_json({"error": "not found"}, 404)
+                data = f.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", IMG_TYPES.get(f.suffix.lower(), "application/octet-stream"))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             return self.static(u.path)
         except Exception as e:  # keep the app alive and show the reason in the interface
             return self.send_json({"error": str(e)}, 500)

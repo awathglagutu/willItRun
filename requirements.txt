@@ -1,1 +1,3 @@
 psutil
+# optional, only for tools/import_pcs.py:
+# openpyxl
