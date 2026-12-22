@@ -23,8 +23,8 @@ const S = {
   sel: { summarise: true, extract: true, redact: true }, chosen: new Set(), mode: 'speed', search: '',
   estimate: null, job: null, res: null,
   ui: { task: null, ram: null, speed: null, cmpA: null, cmpB: null, details: false, costOpen: false },
-  buy: { tasks: new Set(['summarise']), budget: 4500, kind: 'laptop', other: false, sort: 'match', hideAvoid: false, data: null, howOpen: false, open: null, modelMode: 'auto', models: new Set() },
-  mdata: null, picker: { draft: new Set(), more: false },
+  buy: { tasks: new Set(['summarise']), budget: 4500, kind: 'laptop', other: false, sort: 'match', hideAvoid: false, data: null, howOpen: false, open: null, modelMode: 'auto', models: new Set(), prefer: 'speed', chart: 'overall' },
+  mdata: null, picker: { draft: new Set(), more: false, open: null }, bench: null, outputs: null,
 };
 const timers = {};
 const $ = s => document.querySelector(s);
@@ -133,6 +133,7 @@ async function loadSetup() {
   try {
     const [hw, lib] = await Promise.all([api('/api/hardware'), api('/api/library')]);
     S.hw = hw; S.lib = lib;
+    api('/api/bench/status').then(b => { S.bench = b; const el = $('#bench-status'); if (el) el.outerHTML = benchStatus(); refreshEstimate(); }).catch(() => {});
     if (!S.chosen.size) lib.models.filter(m => !m.error && m.in_catalogue).slice(0, 5).forEach(m => S.chosen.add(m.id));
     for (const id of [...S.chosen]) if (!lib.models.some(m => m.id === id)) S.chosen.delete(id);
   } catch (e) { S.libError = e.message; }
@@ -198,20 +199,41 @@ function setupView() {
       <h2>4. What should we check?</h2>
       <div class="segment ${S.mode === 'quality' ? 'right' : ''}" style="max-width:720px">
         <span class="thumb"></span>
-        <button data-act="mode" data-mode="speed" aria-pressed="${S.mode === 'speed'}"><b>Speed check</b><span class="sm muted">About 1 minute per model. Quality comes from our test lab.</span></button>
-        <button data-act="mode" data-mode="quality" aria-pressed="${S.mode === 'quality'}"><b>Speed + quality check</b><span class="sm muted">Also scores 30 samples per task for models that are new to us.</span></button>
+        <button data-act="mode" data-mode="speed" aria-pressed="${S.mode === 'speed'}"><b>Speed check</b><span class="sm muted">One short real request per task, under a minute per small model. Quality comes from the test lab.</span></button>
+        <button data-act="mode" data-mode="quality" aria-pressed="${S.mode === 'quality'}"><b>Speed + quality check</b><span class="sm muted">Runs the full benchmark (200 documents per task, like the study) for models with no quality data yet. Takes hours.</span></button>
       </div>
+      ${benchStatus()}
       <div class="estimate"><span>${icon.spin.replace('class="spin"', 'class="spin" id="est-spin" style="display:none"')}</span>
         <div><div class="sm muted">Estimated time on this PC</div><div class="disp" id="estimate">${S.estimate == null ? '—' : dur(S.estimate)}</div></div>
-        <div class="sm muted" style="flex:1;min-width:200px">Prototype: the test is simulated and finishes in seconds. A real run would take the time shown.</div></div>
+        <div class="sm muted" style="flex:1;min-width:200px" id="est-note">${estNote()}</div></div>
     </section>
 
     <div class="between">
       <button class="link" data-act="go" data-to="results">Skip the test and see predictions →</button>
       <button class="btn big" data-act="start" id="start-btn" ${nChosen && tasksOn ? '' : 'disabled'}>Start test${nChosen ? ` (${nChosen} model${nChosen > 1 ? 's' : ''})` : ''} <span class="arrow">→</span></button>
     </div>
-    <div class="hint">Tip: plug in your charger and keep the PC awake during a real test.</div>
+    <div class="hint">Tip: plug in your charger. While a real test runs, the app stops the PC from going to sleep.</div>
   </div>`;
+}
+
+function benchStatus() {
+  const b = S.bench;
+  if (!b) return `<div class="bench-status row sm muted" id="bench-status">${icon.spin} Checking for SLM_Bench…</div>`;
+  if (b.ready) return `<div class="bench-status ok" id="bench-status"><span class="wi w-ok">✓</span>
+    <div class="grow1"><b>Real benchmark ready.</b> <span class="muted">SLM_Bench at ${esc(b.bench_dir)} · ${b.threads} threads · results saved to ${esc(b.results_dir)}</span></div>
+    <button class="link small" data-act="bench-update" title="Rebuild the quality table from every result in the results folder">Update quality table</button></div>`;
+  return `<div class="bench-status warn" id="bench-status"><span class="wi w-warn">!</span>
+    <div class="grow1"><b>The test will be simulated</b> until this is fixed:
+      <ul>${b.problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>
+    <button class="ghost sm" data-act="bench-recheck">Check again</button></div>`;
+}
+function estNote() {
+  const i = S.estInfo, real = S.bench && S.bench.ready;
+  if (!real) return 'Simulated: finishes in seconds. A real run would take the time shown.';
+  if (S.mode === 'quality' && i) return i.quality_runs
+    ? `Real run: ${i.quality_runs} full quality run${i.quality_runs > 1 ? 's' : ''} of 200 documents. Leave the app open; you can close this tab and come back.`
+    : 'Real run. Every chosen model already has quality data, so only the speed check runs.';
+  return 'Real run with your SLM_Bench scripts.';
 }
 
 function libList() {
@@ -260,7 +282,8 @@ function refreshEstimate() {
     const sp = $('#est-spin'); if (sp) sp.style.display = '';
     try {
       const d = await api(`/api/estimate?ids=${[...S.chosen].join(',')}&tasks=${selectedTasks().join(',')}&mode=${S.mode}`);
-      S.estimate = d.seconds;
+      S.estimate = d.seconds; S.estInfo = d;
+      if ($('#est-note')) $('#est-note').innerHTML = estNote();
       if ($('#estimate')) $('#estimate').textContent = `${dur(d.seconds)} for ${S.chosen.size} model${S.chosen.size > 1 ? 's' : ''}`;
     } catch (e) { el.textContent = '—'; }
     if ($('#est-spin')) $('#est-spin').style.display = 'none';
@@ -270,6 +293,7 @@ function refreshEstimate() {
 async function startTest() {
   try {
     S.job = await api('/api/test/start', { ids: [...S.chosen], mode: S.mode, tasks: selectedTasks() });
+    if (S.mode === 'quality') S.mode = 'speed';   // the hours-long run is opt-in each time: next test starts as a speed check
     go('running');
   } catch (e) { toast(e.message); }
 }
@@ -279,7 +303,8 @@ function runningView() {
   return `<div class="run-card">
     <div class="ring"><svg width="150" height="150" viewBox="0 0 120 120" aria-hidden="true" style="transform:rotate(-90deg)"><circle cx="60" cy="60" r="54" fill="none" stroke="#EEECE7" stroke-width="9"/><circle id="ring" cx="60" cy="60" r="54" fill="none" stroke="#3B4BDB" stroke-width="9" stroke-linecap="round" stroke-dasharray="339.3" stroke-dashoffset="339.3" style="transition:stroke-dashoffset .4s linear"/></svg>
       <div class="pct disp" id="pct">0%</div></div>
-    <div style="text-align:center"><h1 style="font-size:28px">Testing your PC…</h1><div class="sm muted" id="run-now" style="margin-top:6px">Getting ready…</div></div>
+    <div style="text-align:center"><h1 style="font-size:28px" id="run-title">Testing your PC…</h1><div class="sm muted" id="run-now" style="margin-top:6px">Getting ready…</div>
+      <div class="small" id="run-rec" style="margin-top:4px;color:var(--accent);font-weight:600"></div></div>
     <div style="width:100%" id="run-body"></div>
     <button class="ghost" data-act="cancel">Cancel</button>
   </div>`;
@@ -291,7 +316,9 @@ function runningUpdate(j) {
   if ($('#pct')) $('#pct').textContent = Math.round(pct) + '%';
   const cur = j.steps[Math.min(j.step, j.steps.length - 1)] || {};
   const idx = j.models.findIndex(m => m.id === cur.model);
-  if ($('#run-now')) $('#run-now').textContent = `Model ${idx + 1} of ${j.models.length} · ${cur.label || ''}`;
+  if ($('#run-title')) $('#run-title').textContent = j.real ? 'Benchmarking your PC…' : 'Testing your PC… (simulated)';
+  if ($('#run-now')) $('#run-now').textContent = cur.kind === 'update' ? 'Updating the quality table…' : `Model ${idx + 1} of ${j.models.length} · ${cur.label || ''}`;
+  if ($('#run-rec')) $('#run-rec').textContent = j.record ? `${cur.kind === 'quality' ? 'Document' : 'Request'} ${j.record.i} of ${j.record.n}${j.eta_s ? ' · about ' + dur(j.eta_s).replace('about ', '') + ' left' : ''}` : '';
   const doneUpTo = id => { const last = j.steps.map(s => s.model).lastIndexOf(id); return last < j.step; };
   const body = $('#run-body'); if (!body) return;
   body.innerHTML = `
@@ -302,7 +329,11 @@ function runningUpdate(j) {
       return `<div class="q" style="color:${done || active ? 'var(--ink)' : 'var(--faint)'}">${done ? '<span class="qicon qdone">✓</span>' : active ? icon.spin.replace('width="18" height="18"', 'width="22" height="22"') : '<span class="qicon qtodo"></span>'}
         <span style="flex:1">${esc(m.name)}</span>${active ? `<span class="small muted">${esc(cur.label.split(':')[0])}</span>` : ''}</div>`;
     }).join('')}</div>
-    <div class="hint" style="margin-top:12px;text-align:center">A real test of these models would take ${dur(j.real_estimate_s)}. This prototype simulates it.</div>`;
+    ${j.errors && j.errors.length ? `<div class="note bad" style="margin-top:12px"><b>${j.errors.length} step${j.errors.length > 1 ? 's' : ''} failed</b> (the others carry on):
+      ${j.errors.map(e => `<div class="small" style="margin-top:4px"><b>${esc(e.model)}</b> · ${esc(e.step)}<pre class="err">${esc(e.error)}</pre></div>`).join('')}</div>` : ''}
+    <div class="hint" style="margin-top:12px;text-align:center">${j.real
+      ? 'Real benchmark with your SLM_Bench scripts. The PC is kept awake. Cancel stops the current step; finished models and tasks are kept.'
+      : `Simulated: a real test of these models would take ${dur(j.real_estimate_s)}.`}</div>`;
 }
 
 async function poll() {
@@ -313,7 +344,11 @@ async function poll() {
       S.job = j;
       if (S.screen !== 'running') return clearInterval(timers.poll);
       if (j.state === 'running') runningUpdate(j);
-      else if (j.state === 'done') { runningUpdate(j); clearInterval(timers.poll); setTimeout(() => go('results'), 600); }
+      else if (j.state === 'done') {
+        runningUpdate(j); clearInterval(timers.poll);
+        if (j.real) { S.mdata = null; S.outputs = j.outputs ? { ...j.outputs, errors: j.errors } : (j.errors.length ? { errors: j.errors } : null); try { S.cat = await api('/api/catalogue'); S.lib = await api('/api/library'); } catch (e) { } }
+        setTimeout(() => go('results'), j.errors && j.errors.length ? 2500 : 600);
+      }
       else { clearInterval(timers.poll); go('setup'); }
     } catch (e) { clearInterval(timers.poll); toast(e.message); }
   };
@@ -348,6 +383,7 @@ function resultsView() {
       <div class="row noprint"><button class="ghost" data-act="go" data-to="setup">Test again</button><button class="ghost" data-act="print">Save report</button></div>
     </div>
     <div class="legend">Where numbers come from: ${badge('measured')} ${badge('simulated')} ${badge('lab')} ${badge('predicted')}</div>
+    ${outputsBanner()}
 
     <div class="stack stagger" style="gap:12px">${r.verdicts.map(v => {
       const m = v.model_id && modelById(v.model_id);
@@ -381,6 +417,16 @@ function resultsView() {
       ${S.ui.details ? `<div class="inner fade">${detailsTable()}</div>` : ''}
     </section>
   </div>`;
+}
+
+function outputsBanner() {
+  const o = S.outputs; if (!o) return '';
+  const changed = [...(o.added || []), ...(o.updated || [])];
+  return `<div class="note ${o.errors && o.errors.length ? 'bad' : 'good'} fade">
+    ${o.models ? `<b>Quality table updated.</b> ${changed.length ? `${o.added.length ? 'New: ' + esc(o.added.join(', ')) + '. ' : ''}${o.updated.length ? 'More tasks for: ' + esc(o.updated.join(', ')) + '. ' : ''}` : 'No new scores this time. '}
+      ${o.models} models in the test lab now. Help me buy uses the new scores straight away.${o.table ? ` Study table: ${esc(o.table)}` : ''}` : ''}
+    ${o.errors && o.errors.length ? `<div style="margin-top:4px"><b>${o.errors.length} step${o.errors.length > 1 ? 's' : ''} failed:</b> ${o.errors.map(e => esc(e.model + ' · ' + e.step)).join('; ')}</div>` : ''}
+    <button class="link small" data-act="outputs-hide">Hide</button></div>`;
 }
 
 function taskWidgets() {
@@ -534,6 +580,10 @@ const pcIcon = kind => kind === 'laptop'
 const pcById = id => S.buy.data && S.buy.data.all.find(p => p.id === id);
 const channelText = p => p.bus_bits <= 64 ? 'Single channel' : p.bus_bits >= 256 ? 'Wide 256-bit' : 'Dual channel';
 const levelDot = p => `<span class="dot d-${p.level}" style="width:12px;height:12px"></span>`;
+// Quality is shown as rounded levels (see buy.py quality_level): a few percent on 200 documents is noise.
+const QL = { 3: 'Top quality', 2: 'Near top', 1: 'Passes', 0: 'Below pass mark' };
+const qMeter = (lv, label = true) => `<span class="qm q${lv}" role="img" aria-label="${QL[lv]}" title="${QL[lv]}"><i></i><i></i><i></i>${label ? `<span>${QL[lv]}</span>` : ''}</span>`;
+const jobText = r => r[0] === r[1] ? `${r[0]} s` : `${r[0]}–${r[1]} s`;
 function wordsRange(p) {
   const t = p.tasks[p.weakest]; if (!t || !t.words_range || t.words_range[0] == null) return '';
   const [a, b] = t.words_range; return `${Math.round(a)}–${Math.round(b)} words/s`;
@@ -583,18 +633,71 @@ function buyOut() {
     ${yourPcBanner(d)}
     <div class="grid3 stagger options3">${d.options.map(o => optionCard(o, d)).join('')}</div>
     ${d.stretch ? `<div class="stretch fade"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5M9 5h10v10"/></svg><span>${esc(d.stretch.text)}</span><button class="link" data-act="pc" data-id="${d.stretch.id}">See it</button></div>` : ''}
+    ${ladderCard(d)}
     <div class="grid2">
       ${avoidCard(d)}
       ${upgradeCard(d)}
     </div>
-    <section class="card">
-      <div class="between"><h2>Is spending more worth it?</h2><div class="legend"><span class="lg"><i style="background:var(--accent)"></i>Recommended</span><span class="lg"><i style="background:#fff;border:2px solid var(--gray)"></i>Others</span><span class="lg"><i style="background:#F3C9C1"></i>Avoid</span></div></div>
-      <div class="hint">Each dot is a PC. Higher = your tasks run better. Past a point the line goes flat: more money buys very little.</div>
-      ${Charts.priceScore({ points: d.all.map(p => { const o = d.options.find(x => x.id === p.id); return { id: p.id, x: p.price_rm, y: p.score, label: p.name, tier: o && o.tier, tierLabel: o && TIER[o.tier].title, avoid: avoidIds.has(p.id) }; }), budget: d.budget })}
-    </section>
+    ${worthCard(d, avoidIds)}
     ${allList(d, avoidIds)}
     ${howBlock(d)}
   </div>`;
+}
+
+/* What spending more unlocks: per task, the cheapest PC reaching each quality level within 2 minutes per job */
+function ladderStep(s) {
+  return `<div class="lad-step ${s.jr_top ? 'jr' : ''}">
+    <button class="lad-main" data-act="pc" data-id="${esc(s.pc)}">
+      ${qMeter(s.level)}
+      <span class="lad-price disp">from ${rm(s.price_rm)}${s.over_budget ? '<span class="lad-over">over budget</span>' : ''}</span>
+      <span class="small muted lad-pc">${esc(s.name)}</span>
+      <span class="lad-run"><span class="dot d-${s.quick ? 'green' : 'amber'}"></span>${esc(s.model)} · about ${s.job_s} s${s.quick ? '' : ' per job'}</span>
+      ${s.jr_top ? '<span class="lad-jr">✓ Your Just right pick reaches this</span>' : ''}
+    </button>
+    ${s.quick_pc ? `<button class="lad-quick" data-act="pc" data-id="${esc(s.quick_pc.pc)}"><span>Under 30 s</span><b>${rm(s.quick_pc.price_rm)}</b>${s.quick_pc.over_budget ? '<span class="lad-over">over budget</span>' : ''}<span class="lad-pc">${esc(s.quick_pc.name)}</span></button>` : ''}
+  </div>`;
+}
+function ladderCard(d) {
+  if (!d.ladder) return '';
+  const cheapest = Math.min(...d.all.map(p => p.price_rm));
+  return `<section class="card ladder">
+    <div class="between"><h2>What spending more unlocks</h2><span class="badge b-lab">Quality by task</span></div>
+    <div class="hint">A PC can't make a model smarter. It decides which models it can run in 2 minutes or less per job. Each step is the cheapest PC on this list that reaches that quality.</div>
+    <div class="lad-rows">${d.ladder.map(row => {
+      const st = row.steps, last = st[st.length - 1];
+      const jr = st.filter(x => x.just_right).pop(); st.forEach(x => { x.jr_top = x === jr; });
+      const note = !st.length ? 'No PC on this list runs a model that passes this task.'
+        : st.length === 1 && last.level === 3 && last.price_rm === cheapest ? 'The cheapest PC already gets top quality. Spending more only buys speed.'
+        : last.level < 3 ? `No PC on this list reaches top quality (${esc(row.best_model)} is the best we tested).`
+        : st.length > 1 ? `Spending ${rm(last.price_rm - st[0].price_rm)} more moves you from ${QL[st[0].level].toLowerCase()} to top quality.`
+        : last.level === 3 ? 'Nothing cheaper passes. The first PC that does already gets top quality.' : '';
+      const ghost = st.length && last.level < 3 ? `<span class="lad-arrow">→</span><div class="lad-step ghost"><div class="lad-main">${qMeter(3)}<span class="small muted">Not on this list</span></div></div>` : '';
+      return `<div class="lad-row">
+        <div class="lad-task"><b>${SHORT_TASK[row.key] || esc(row.label)}</b><span class="small muted">${note}</span></div>
+        <div class="lad-steps">${st.map(ladderStep).join('<span class="lad-arrow">→</span>')}${ghost}</div>
+      </div>`; }).join('')}</div>
+    <div class="small faint">Quality levels are rounded on purpose: models within about 4% of the best one we tested count as top quality, because 200 test documents can't tell them apart.</div>
+  </section>`;
+}
+const WORTH = {
+  overall: { label: 'Overall', hint: 'Each dot is a PC. Higher = your tasks run better (speed and quality together). Past a point the line goes flat: more money buys very little.',
+             y: p => p.score, value: p => `score ${p.score}` },
+  speed: { label: 'Speed', hint: 'Speed alone: how quickly the slowest of your tasks finishes. The line shows the fastest you can get at each price.',
+           y: p => p.quality ? p.quality.speed_score : p.score, value: p => `speed ${p.quality ? p.quality.speed_score : p.score}`, frontier: true, yTitle: 'Speed (0–100) →' },
+  quality: { label: 'Quality', hint: 'Quality alone, for your weakest task. The steps show the price where a PC first runs a better model in time.',
+             y: p => (p.quality ? p.quality.level : 0) * 100 / 3, value: p => QL[p.quality ? p.quality.level : 0].toLowerCase(), frontier: true,
+             ticks: [0, 1, 2, 3].map(v => ({ v: v * 100 / 3, label: QL[v].replace(' quality', '').replace('Below pass mark', 'Below mark') })),
+             yTitle: 'Quality (weakest task) →' },
+};
+function worthCard(d, avoidIds) {
+  const auto = !(d.mode && d.mode.kind === 'chosen'), view = auto ? S.buy.chart : 'overall', w = WORTH[view];
+  return `<section class="card" id="worth">
+    <div class="between"><h2>Is spending more worth it?</h2>
+      ${auto ? `<div class="ptabs" role="tablist" aria-label="Chart view">${Object.entries(WORTH).map(([k, v]) => `<button role="tab" aria-selected="${view === k}" class="${view === k ? 'on' : ''}" data-act="bchart" data-key="${k}">${v.label}</button>`).join('')}</div>` : ''}</div>
+    <div class="between" style="align-items:flex-start"><div class="hint" style="flex:1;min-width:240px">${w.hint}</div><div class="legend"><span class="lg"><i style="background:var(--accent)"></i>Recommended</span><span class="lg"><i style="background:#fff;border:2px solid var(--gray)"></i>Others</span><span class="lg"><i style="background:#F3C9C1"></i>Avoid</span></div></div>
+    ${Charts.priceScore({ points: d.all.map(p => { const o = d.options.find(x => x.id === p.id); return { id: p.id, x: p.price_rm, y: w.y(p), value: w.value(p), label: p.name, tier: o && o.tier, tierLabel: o && TIER[o.tier].title, avoid: avoidIds.has(p.id) }; }),
+      budget: d.budget, frontier: w.frontier, ticks: w.ticks, yTitle: w.yTitle })}
+  </section>`;
 }
 
 function yourPcBanner(d) {
@@ -692,7 +795,9 @@ function howBlock(d) {
       <div>2. <b>Real-world share.</b> A real PC reaches about ${Math.round(e.mid * 100)}% of that (calibrated on tested machines). We also check ${Math.round(e.low * 100)}% and ${Math.round(e.high * 100)}%, so speeds are ranges. A verdict that changes inside that range is treated as unsafe.</div>
       ${d.mode && d.mode.kind === 'chosen'
         ? '<div>3. <b>Your models.</b> Every model you chose must fit in RAM (after 4 GB for Windows) and finish each task in time: 30 s or less per job is good, up to 2 minutes is slow. Quality is not part of the verdict: you saw it in the picker. Untested models are judged on fit and speed only.</div>'
-        : '<div>3. <b>Each task.</b> Every tested model that fits in RAM (after 4 GB for Windows) is scored: time per job and whether its quality passes the task\'s bar. A quick model that is good enough beats a slightly better slow one.</div>'}
+        : `<div>3. <b>Each task.</b> Every tested model that fits in RAM (after 4 GB for Windows) is scored: time per job and whether its quality passes the task's bar. ${d.prefer === 'quality'
+            ? 'You chose <b>More accurate</b>: we pick the model at the highest quality level that finishes in 2 minutes or less, then the quickest one at that level.'
+            : 'You chose <b>Faster answers</b>: a quick model that is good enough beats a more accurate slow one.'} Quality levels compare each model with the best one we tested: within 4% counts as top quality, within 10% as near top. They are rounded because 200 test documents can't separate closer models.</div>`}
       <div>4. <b>Several tasks.</b> A PC is only as good as its weakest task.</div>
       <div>5. <b>Just right</b> = the cheapest PC at the best level you can reach within your budget. <b>Avoid</b> = another PC costs the same or less and does better. <b>Upgrade</b> = the same PC with a second memory stick, priced from data/upgrades.json.</div>
       <div class="muted">PC data comes from your research workbook (tools/import_pcs.py). Every number here is an estimate: no model was run on these PCs.</div></div>` : ''}
@@ -718,41 +823,70 @@ function modelBar() {
       <button class="opt mm ${pick ? 'on' : ''}" data-act="mmode" data-key="pick" aria-pressed="${!!pick}">
         <span class="mm-ic">☰</span><span><b>Choose models myself</b><span class="small muted">Compare our benchmark results and pick the models the PC must run.</span></span></button>
     </div>
-    ${pick ? `<div class="row m-picked">${ms.map(m => modelChip(m)).join('')}<button class="ghost sm" data-act="picker">Change models</button></div>` : ''}
+    ${pick ? `<div class="row m-picked">${ms.map(m => modelChip(m)).join('')}<button class="ghost sm" data-act="picker">Change models</button></div>`
+      : `<div class="prefer"><div class="stack" style="gap:1px"><b class="sm">Speed or accuracy?</b><span class="small muted">When a more accurate model fits but takes longer, which should we pick?</span></div>
+        <div class="ptabs" role="radiogroup" aria-label="Speed or accuracy">${[['speed', 'Faster answers'], ['quality', 'More accurate']].map(([k, l]) =>
+          `<button role="radio" aria-checked="${b.prefer === k}" class="${b.prefer === k ? 'on' : ''}" data-act="bprefer" data-key="${k}">${l}</button>`).join('')}</div></div>`}
   </section>`;
 }
 
 function refCell(m) {
   const r = m.reference;
-  if (!r) return '<span class="m-ref faint small" data-label="General quiz">No public score</span>';
-  return `<span class="m-ref" data-label="General quiz (MMLU)"><b>${r.value}</b><span class="small muted">${esc(r.variant || '')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">source</a>` : ''}</span></span>`;
+  if (!r) return '<span class="m-fact"><em>General quiz (MMLU)</em><b class="faint">No public score</b></span>';
+  return `<span class="m-fact"><em>General quiz (MMLU)</em><b>${r.value}</b><span>${esc(r.variant || '')}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">source</a>` : ''}</span></span>`;
 }
 function scoreCell(m, t, top) {
   const q = m.quality[t.key], used = S.buy.tasks.has(t.key);
-  const lab = `data-label="${SHORT_TASK[t.key] || ''}"`;
-  if (!q) return `<span class="m-cell none ${used ? '' : 'dim'}" ${lab}><span class="small">Not tested</span></span>`;
+  const head = `<span class="m-cell-h"><b>${SHORT_TASK[t.key] || esc(t.label)}</b>${used ? '' : '<span class="m-notpicked">not one of your tasks</span>'}</span>`;
+  if (!q) return `<span class="m-cell none ${used ? '' : 'dim'}">${head}<span class="small">Not tested</span></span>`;
   const w = Math.max(4, Math.min(100, 100 * q.score / top)), mark = Math.min(100, 100 * t.threshold / top);
-  return `<span class="m-cell ${q.pass ? 'pass' : 'fail'} ${used ? '' : 'dim'}" ${lab} title="${esc(t.metric)} ${q.score.toFixed(3)} (pass mark ${t.threshold})">
+  return `<span class="m-cell ${q.pass ? 'pass' : 'fail'} ${used ? '' : 'dim'}" title="${esc(t.metric)} ${q.score.toFixed(3)} (pass mark ${t.threshold})">${head}
     <span class="m-bar"><i class="growx" style="width:${w}%"></i><em style="left:${mark}%"></em></span>
-    <span class="m-val"><b>${q.score.toFixed(2)}</b><span>${q.pass ? 'Passes' : 'Below pass mark'}</span></span></span>`;
+    <span class="m-val"><b>${q.score.toFixed(2)}</b><span>${q.pass ? 'Passes' : 'Below pass mark'}</span></span>
+    <span class="m-metric">${esc(t.metric)} · pass ≥ ${t.threshold}</span></span>`;
+}
+// one small verdict per task the user picked (all tasks if none picked): the only quality info in the closed row
+function verdicts(m, tasks) {
+  if (!m.tested) return '<span class="vd vd-warn">Quality not tested</span>';
+  const keys = tasks.filter(t => S.buy.tasks.has(t.key));
+  return (keys.length ? keys : tasks).map(t => {
+    const q = m.quality[t.key], ok = q && q.pass;
+    return `<span class="vd ${ok ? 'vd-ok' : ''}" title="${q ? `${esc(t.metric)} ${q.score.toFixed(2)} (pass ≥ ${t.threshold})` : 'Not tested'}">${ok ? '✓' : '–'} ${SHORT_TASK[t.key]}</span>`;
+  }).join('');
+}
+function modelDetail(m, tasks, tops) {
+  return `<div class="m-detail" id="md-${esc(m.id)}">
+    ${m.tested ? `<div class="m-scores">${tasks.map(t => scoreCell(m, t, tops[t.key])).join('')}</div>
+      <div class="m-key"><span><i class="k-pass"></i>Passes</span><span><i class="k-fail"></i>Below pass mark</span><span><i class="k-mark"></i>Pass mark</span><span>Scored on 200 real documents per task</span></div>`
+      : `<div class="note warn small"><b>Not benchmarked on your tasks.</b> Memory and speed are still predicted from the file size, the same way as for tested models.</div>`}
+    <div class="m-facts">
+      <span class="m-fact"><em>Model</em><b>${m.params_b ? m.params_b + 'B' : '—'}</b><span>${esc(m.quant || '')} · ${gb(m.file_mb)} GB file${m.maker ? ' · ' + esc(m.maker) : ''}</span></span>
+      <span class="m-fact"><em>Memory</em><b>${m.ram_need_gb.toFixed(1)} GB</b><span>${m.min_pc_ram_gb ? m.min_pc_ram_gb + ' GB PC or more' : 'Too big for our PCs'}</span></span>
+      ${refCell(m)}
+    </div>
+    ${m.note ? `<div class="small" style="color:var(--amber-ink)">${esc(m.note)}</div>` : ''}
+    ${!m.tested && m.lib_id ? `<button type="button" class="link small" data-act="bench-model" data-lib="${esc(m.lib_id)}" style="align-self:flex-start">Benchmark it on this PC →</button>` : ''}
+  </div>`;
 }
 function modelRow(m, tasks, tops) {
-  const on = S.picker.draft.has(m.id);
-  return `<label class="mrow ${on ? 'on' : ''} ${m.tested ? '' : 'untested'}" data-row="${esc(m.id)}">
-    <input type="checkbox" data-mpick="${esc(m.id)}" ${on ? 'checked' : ''} aria-label="Pick ${esc(m.name)}">
-    <span class="m-name"><span class="row" style="gap:6px"><span class="tick ${on ? 'on' : ''}"><span>✓</span></span><b>${esc(m.name)}</b>
-      ${m.on_your_pc ? '<span class="badge b-measured">On your PC</span>' : ''}${m.kind === 'yours' ? '<span class="badge b-predicted">Found on your PC</span>' : ''}</span>
-      <span class="small muted">${m.params_b ? m.params_b + 'B · ' : ''}${esc(m.quant || '')} · ${gb(m.file_mb)} GB file${m.maker ? ' · ' + esc(m.maker) : ''}</span>
-      ${m.badges.length ? `<span class="row" style="gap:4px">${m.badges.map(x => `<span class="badge ${x.text.startsWith('Best') ? 'b-lab' : 'b-measured'}">${esc(x.text)}</span>`).join('')}</span>` : ''}
-      ${m.note ? `<span class="small" style="color:var(--amber-ink)">${esc(m.note)}</span>` : ''}</span>
-    ${m.tested ? tasks.map(t => scoreCell(m, t, tops[t.key])).join('') : '<span class="m-cell none wide"><span class="small">Not tested on your tasks: only fit and speed can be checked</span></span>'}
-    <span class="m-ram" data-label="RAM needed"><b>${m.ram_need_gb.toFixed(1)} GB</b><span class="small muted">${m.min_pc_ram_gb ? m.min_pc_ram_gb + ' GB PC or more' : 'Too big'}</span></span>
-    ${refCell(m)}
-  </label>`;
+  const on = S.picker.draft.has(m.id), open = S.picker.open === m.id;
+  const meta = [m.params_b ? m.params_b + 'B' : '', gb(m.file_mb) + ' GB'].filter(Boolean).join(' · ');
+  return `<div class="mrow ${on ? 'on' : ''} ${open ? 'open' : ''} ${m.tested ? '' : 'untested'}" data-row="${esc(m.id)}">
+    <label class="m-main">
+      <input type="checkbox" data-mpick="${esc(m.id)}" ${on ? 'checked' : ''} aria-label="Pick ${esc(m.name)}">
+      <span class="tick ${on ? 'on' : ''}"><span>✓</span></span>
+      <span class="m-name"><span class="m-title"><b>${esc(m.name)}</b>${m.badges.map(x => `<span class="m-tag ${x.text.startsWith('Best') ? 'best' : ''}">${esc(x.text)}</span>`).join('')}</span>
+        <span class="m-meta">${meta}${m.on_your_pc ? ' · <span class="m-here">on your PC</span>' : ''}${m.kind === 'yours' ? ' · <span class="m-here">found on your PC</span>' : ''}</span></span>
+      <span class="m-vds">${verdicts(m, tasks)}</span>
+      <span class="m-ram"><b>${m.ram_need_gb.toFixed(1)} GB</b><span>RAM</span></span>
+    </label>
+    <button type="button" class="m-exp" data-act="picker-row" data-id="${esc(m.id)}" aria-expanded="${open}" aria-controls="md-${esc(m.id)}" aria-label="${open ? 'Hide' : 'Show'} details for ${esc(m.name)}">${icon.chev}</button>
+    ${open ? modelDetail(m, tasks, tops) : ''}
+  </div>`;
 }
 function pickerFoot() {
   const d = S.mdata, picks = d.models.filter(m => S.picker.draft.has(m.id));
-  if (!picks.length) return `<div class="grow1 sm muted">Tick at least one model. Tip: models that pass your tasks are marked "Passes".</div>
+  if (!picks.length) return `<div class="grow1 sm muted">Tick at least one model.</div>
     <button class="ghost" data-act="picker-suggest">Suggest for my tasks</button><button class="btn" disabled>Use these models</button>`;
   const need = Math.max(...picks.map(m => m.ram_need_gb)), b = S.buy;
   const pcs = d.pcs.filter(p => (b.kind === 'any' || p.kind === b.kind) && (b.other || p.platform === 'x86') && p.ram_gb - d.os_reserve_gb >= need)
@@ -760,40 +894,65 @@ function pickerFoot() {
   const untested = picks.filter(m => !m.tested).length;
   const cover = [...S.buy.tasks].map(k => { const ok = picks.some(m => m.quality[k] && m.quality[k].pass);
     return `<span class="cov ${ok ? 'ok' : ''}">${ok ? '✓' : '–'} ${SHORT_TASK[k]}</span>`; }).join('');
-  return `<div class="grow1 stack" style="gap:2px">
-      <span class="sm"><b>${picks.length} model${picks.length > 1 ? 's' : ''}</b> · the biggest needs <b>${need.toFixed(1)} GB</b> free RAM${untested ? ` · <span style="color:var(--amber-ink)">${untested} not tested for quality</span>` : ''}</span>
-      <span class="row small" style="gap:6px"><span class="muted">Passes your tasks:</span>${cover}</span>
-      <span class="small muted">${pcs.length ? `Cheapest PC on our list with enough memory: <b style="color:var(--ink)">${esc(pcs[0].name)}, ${rm(pcs[0].price_rm)}</b>. Speed is checked in the results.` : 'No PC on our list has enough memory with these filters.'}</span></div>
+  return `<div class="grow1 stack" style="gap:3px;min-width:0">
+      <span class="row small" style="gap:6px"><b class="sm">${picks.length} model${picks.length > 1 ? 's' : ''} · ${need.toFixed(1)} GB RAM</b>${cover}${untested ? `<span class="cov">${untested} untested</span>` : ''}</span>
+      <span class="small muted">${pcs.length ? `Cheapest PC with enough memory: <b style="color:var(--ink)">${esc(pcs[0].name)}, ${rm(pcs[0].price_rm)}</b>` : 'No PC on our list has enough memory with these filters.'}</span></div>
     <button class="ghost" data-act="picker-clear">Clear</button>
-    <button class="btn" data-act="picker-use">Use ${picks.length === 1 ? 'this model' : `these ${picks.length} models`} <span class="arrow">→</span></button>`;
+    <button class="btn" data-act="picker-use">Use ${picks.length === 1 ? 'this model' : `these ${picks.length}`} <span class="arrow">→</span></button>`;
+}
+function pickerTops() {
+  const d = S.mdata, tested = d.models.filter(m => m.tested);
+  return Object.fromEntries(d.tasks.map(t => [t.key, Math.max(t.threshold, ...tested.map(m => (m.quality[t.key] || {}).score || 0)) * 1.08]));
+}
+function pickerTabs() {
+  const d = S.mdata, tested = d.models.filter(m => m.tested), more = d.models.filter(m => !m.tested);
+  const tab = (key, label, arr) => { const on = (key === 'more') === !!S.picker.more, n = arr.filter(m => S.picker.draft.has(m.id)).length;
+    return `<button role="tab" aria-selected="${on}" class="${on ? 'on' : ''}" data-act="picker-tab" data-tab="${key}">${label} <span class="tab-n">${arr.length}</span>${n ? `<span class="tab-sel" title="${n} ticked">${n}</span>` : ''}</button>`; };
+  return tab('tested', 'Benchmarked', tested) + tab('more', 'Not tested', more);
 }
 function pickerView() {
-  const d = S.mdata, tasks = d.tasks;
+  const d = S.mdata, tasks = d.tasks, tops = pickerTops();
   const tested = d.models.filter(m => m.tested), more = d.models.filter(m => !m.tested);
-  const tops = Object.fromEntries(tasks.map(t => [t.key, Math.max(t.threshold, ...tested.map(m => (m.quality[t.key] || {}).score || 0)) * 1.08]));
-  const head = `<div class="mrow mhead"><span>Model</span>${tasks.map(t => `<span class="${S.buy.tasks.has(t.key) ? '' : 'dim'}">${SHORT_TASK[t.key] || esc(t.label)}<em>${esc(t.metric)} · pass ≥ ${t.threshold}</em></span>`).join('')}<span>RAM needed</span><span>General quiz<em>MMLU, by maker</em></span></div>`;
+  const list = S.picker.more ? more : tested;
   return `<div class="modal-bg" data-act="picker-close"></div>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+  <div class="modal picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
     <div class="modal-head between">
       <div><h2 id="picker-title">Choose AI models</h2>
-      <div class="sm muted">Results from our benchmark: 200 real documents per task. The PC you buy must run every model you tick.</div></div>
+      <div class="sm muted">The PC you buy must run every model you tick.</div></div>
       <button class="ghost sm" data-act="picker-close" aria-label="Close">✕</button></div>
+    <div class="picker-bar">
+      <div class="ptabs" role="tablist">${pickerTabs()}</div>
+      <span class="small faint">${S.picker.more ? 'Fit and speed only' : `Showing ${S.buy.tasks.size ? 'your tasks' : 'all tasks'} · open a row for scores`}</span>
+    </div>
     <div class="modal-body">
-      <div class="legend m-legend"><span class="lg"><i style="background:var(--green)"></i>Passes the task</span><span class="lg"><i style="background:#D9D7D0"></i>Below pass mark</span><span class="lg"><i style="width:2px;height:12px;border-radius:0;background:var(--ink)"></i>Pass mark</span><span class="faint small">Faded columns = tasks you didn't pick</span></div>
-      <div class="mgrid">${head}${tested.map(m => modelRow(m, tasks, tops)).join('')}</div>
-      <section class="acc ${S.picker.more ? 'open' : ''}" id="picker-more">
-        <button data-act="picker-more" aria-expanded="${S.picker.more}">More models · quality not tested <span class="badge b-simulated">${more.length}</span> ${icon.chev}</button>
-        ${S.picker.more ? `<div class="inner fade stack" style="gap:12px">
-          <div class="note warn"><b>Not accurate for quality.</b> We haven't benchmarked these on your tasks, so we can't say how well they summarise, pull info or hide personal details.
-            Memory and speed are still predicted from the file size, the same way as for tested models.
-            About the "General quiz" column: ${esc(d.reference_note || '')}</div>
-          <div class="mgrid">${head}${more.map(m => modelRow(m, tasks, tops)).join('')}</div>
-          <div class="small muted">Want a real score? Benchmark the model with SLM_Bench, then run tools\\build_catalogue.py. It moves up into the tested list.</div>
-        </div>` : ''}
-      </section>
+      ${S.picker.more ? `<div class="note warn small"><b>Quality unknown.</b> We haven't benchmarked these on your tasks. Models on this PC have a "Benchmark it" link in their details that moves them into the Benchmarked list. ${esc(d.reference_note || '')}</div>` : ''}
+      <div class="mgrid">${list.map(m => modelRow(m, tasks, tops)).join('')}</div>
     </div>
     <div class="modal-foot" id="picker-foot">${pickerFoot()}</div>
   </div>`;
+}
+function rerenderPicker() {
+  const r = $('#modal-root'), b = r.querySelector('.modal-body'), y = b ? b.scrollTop : 0;
+  r.innerHTML = pickerView(); const nb = r.querySelector('.modal-body'); if (nb) nb.scrollTop = y;
+}
+// open/close one row in place: no full re-render, so the window keeps its size and scroll position
+function togglePickerRow(id) {
+  const d = S.mdata, tops = pickerTops(), prev = S.picker.open;
+  S.picker.open = prev === id ? null : id;
+  const swap = mid => { const el = document.querySelector(`.mrow[data-row="${CSS.escape(mid)}"]`), m = d.models.find(x => x.id === mid);
+    if (el && m) el.outerHTML = modelRow(m, d.tasks, tops); };
+  const body = $('#modal-root .modal-body'), keep = document.querySelector(`.mrow[data-row="${CSS.escape(id)}"]`);
+  const before = keep ? keep.getBoundingClientRect().top : 0;
+  if (prev && prev !== id) swap(prev);
+  swap(id);
+  const now = document.querySelector(`.mrow[data-row="${CSS.escape(id)}"]`);
+  if (!now || !body) return;
+  body.scrollTop += now.getBoundingClientRect().top - before;            // closing a row above must not move this one
+  if (S.picker.open) {                                                    // then make sure the opened panel is visible
+    const br = body.getBoundingClientRect(), nr = now.getBoundingClientRect();
+    if (nr.bottom > br.bottom - 8) body.scrollTo({ top: body.scrollTop + Math.min(nr.bottom - br.bottom + 8, nr.top - br.top - 8), behavior: 'smooth' });
+  }
+  const btn = now.querySelector('.m-exp'); if (btn) btn.focus({ preventScroll: true });
 }
 async function openPicker() {
   const root = $('#modal-root'); if (!root) return;
@@ -802,7 +961,9 @@ async function openPicker() {
     try { S.mdata = await api(`/api/models`); } catch (e) { root.innerHTML = ''; return toast(e.message); }
   }
   S.picker.draft = new Set(S.buy.models);
-  S.picker.more = S.picker.more || [...S.buy.models].some(id => { const m = S.mdata.models.find(x => x.id === id); return m && !m.tested; });
+  S.picker.open = null;
+  const sel = S.mdata.models.filter(m => S.buy.models.has(m.id));
+  S.picker.more = sel.length > 0 && sel.every(m => !m.tested);          // start on the tab that holds the current picks
   root.innerHTML = pickerView();
   document.body.classList.add('no-scroll');
   setTimeout(() => { const c = root.querySelector('.modal-head [data-act="picker-close"]'); if (c) c.focus(); }, 50);
@@ -820,11 +981,17 @@ function runChain(p, d) {
       ${m.fits ? `<span class="small muted">${m.ram_need_gb.toFixed(1)} GB</span><span class="chain-t lv-${m.rank === 3 ? 'green' : 'amber'}">${m.job_range[0]}–${m.job_range[1]} s</span>`
                : `<span class="chain-t lv-red span2">won't fit (needs ${m.ram_need_gb.toFixed(1)} GB)</span>`}</div>`).join('')}</div>`;
   }
-  return `<div class="chain"><span class="chain-h">How it would run your tasks</span>${d.tasks.map(t => { const r = p.tasks[t.key];
-    return `<div class="chain-row"><span class="chain-task">${SHORT_TASK[t.key] || esc(t.label)}</span><span class="chain-arrow">→</span>
+  const alts = d.tasks.filter(t => p.tasks[t.key].rank >= 2 && p.tasks[t.key].alt);
+  let alt = '';
+  if (alts.length) {
+    const t = alts[0], r = p.tasks[t.key], up = r.alt.q_level > r.q_level;
+    alt = `<div class="chain-alt"><span>${up ? 'More accurate' : 'Quicker'}: <b>${esc(r.alt.model)}</b> for ${SHORT_TASK[t.key]}, ${jobText(r.alt.job_range)}</span>${qMeter(r.alt.q_level, false)}${alts.length > 1 ? `<span class="faint">+${alts.length - 1}</span>` : ''}</div>`;
+  }
+  return `<div class="chain q"><div class="chain-hd"><span class="chain-h">How it runs your tasks</span><span class="chain-key">time · quality</span></div>${d.tasks.map(t => { const r = p.tasks[t.key];
+    return `<div class="chain-row"><span class="chain-task">${SHORT_TASK[t.key] || esc(t.label)}</span>
       ${r.model && r.rank >= 2 ? `<span class="m-chip">${esc(r.model)}</span>` : ''}
       ${r.rank === 0 ? '<span class="chain-t lv-red span2">no model fits</span>' : r.rank === 1 ? '<span class="chain-t lv-amber span2">no model that fits passes</span>'
-        : `<span class="chain-t lv-${r.rank === 3 ? 'green' : 'amber'}">${r.job_range[0]}–${r.job_range[1]} s</span>`}</div>`; }).join('')}</div>`;
+        : `<span class="chain-t lv-${r.rank === 3 ? 'green' : 'amber'}">${jobText(r.job_range)}</span>${qMeter(r.q_level, false)}`}</div>`; }).join('')}${alt}</div>`;
 }
 function modeBanner(d) {
   const m = d.mode; if (!m || m.kind !== 'chosen') return '';
@@ -860,9 +1027,13 @@ function openDrawer(id) {
     <div class="tbl"><table><tr><th>Model</th><th>RAM needed</th><th>Per job<br><span style="font-weight:500;text-transform:none">slowest task</span></th><th>Verdict</th></tr>
       ${p.models_on_pc.map(m => `<tr><td>${esc(m.name)}${m.tested ? '' : ' <span class="badge b-simulated">Quality not tested</span>'}</td><td>${m.ram_need_gb.toFixed(1)} GB</td><td>${m.job_range ? `${m.job_range[0]}–${m.job_range[1]} s` : '—'}</td><td>${levelDot({ level: m.rank === 3 ? 'green' : m.rank === 0 ? 'red' : 'amber' })} ${m.rank === 3 ? 'Good' : m.rank === 2 ? 'Slow' : m.rank === 1 ? 'Too slow' : "Won't fit"}</td></tr>`).join('')}
     </table></div>` : `<h3>Your tasks on this PC</h3>
-    <div class="tbl"><table><tr><th>Task</th><th>Best model</th><th>Per job</th><th>Verdict</th></tr>
-      ${d.tasks.map(t => { const r = p.tasks[t.key]; return `<tr><td>${esc(t.label)}</td><td>${r.model ? esc(r.model) : '—'}</td><td>${r.job_range ? `${r.job_range[0]}–${r.job_range[1]} s` : '—'}</td><td>${levelDot(r)} ${r.rank === 3 ? 'Good' : r.rank === 2 ? 'Slow' : r.rank === 1 ? 'Not accurate' : "Won't fit"}</td></tr>`; }).join('')}
-    </table></div>`}
+    <div class="tbl"><table><tr><th>Task</th><th>Best model</th><th>Per job</th><th>Quality</th><th>Verdict</th></tr>
+      ${d.tasks.map(t => { const r = p.tasks[t.key]; return `<tr><td>${SHORT_TASK[t.key] || esc(t.label)}</td><td>${r.model ? esc(r.model) : '—'}</td><td>${r.job_range ? jobText(r.job_range) : '—'}</td>
+        <td>${r.rank >= 2 ? `${qMeter(r.q_level)}<div class="small muted" title="${esc(t.metric)}, pass mark ${t.threshold}">score ${r.quality.toFixed(2)}</div>` : '—'}</td>
+        <td>${levelDot(r)} ${r.rank === 3 ? 'Good' : r.rank === 2 ? 'Slow' : r.rank === 1 ? 'Not accurate' : "Won't fit"}</td></tr>`; }).join('')}
+    </table></div>
+    ${d.tasks.filter(t => p.tasks[t.key].rank >= 2 && p.tasks[t.key].alt).map(t => { const r = p.tasks[t.key], up = r.alt.q_level > r.q_level;
+      return `<div class="note alt-note">${qMeter(r.alt.q_level, false)}<span><b>${up ? 'More accurate option' : 'Quicker option'} for ${esc(t.label)}:</b> ${esc(r.alt.model)}, ${jobText(r.alt.job_range)} per job, ${QL[r.alt.q_level].toLowerCase()}. Choose "${up ? 'More accurate' : 'Faster answers'}" in step 4 to pick it.</span></div>`; }).join('')}`}
     <h3>Why</h3>${whyList(p.why)}
     <h3>Specifications</h3>
     <div class="specs">
@@ -894,7 +1065,7 @@ async function loadBuy() {
     const b = S.buy;
     try {
       const ms = b.modelMode === 'pick' && b.models.size ? `&models=${encodeURIComponent([...b.models].join(','))}` : '';
-      b.data = await api(`/api/buy?tasks=${[...b.tasks].join(',')}&budget=${b.budget}&kind=${b.kind}&other=${b.other ? 1 : 0}${ms}`);
+      b.data = await api(`/api/buy?tasks=${[...b.tasks].join(',')}&budget=${b.budget}&kind=${b.kind}&other=${b.other ? 1 : 0}${ms}${ms ? '' : `&prefer=${b.prefer}`}`);
       const out = $('#buy-out'); if (out && S.screen === 'buy') out.innerHTML = buyOut();
       const sw = document.querySelector('[data-act="bother"]');
       if (sw) sw.innerHTML = `<span class="knob"></span>Include Mac and ARM laptops${!b.other && b.data.hidden_other ? ` <span class="faint">(${b.data.hidden_other} hidden)</span>` : ''}`;
@@ -956,6 +1127,8 @@ document.addEventListener('click', async e => {
     if (d && cur) cur.outerHTML = allList(d, new Set(d.avoid.map(x => x.id)));
     return;
   }
+  if (a === 'bprefer') { if (S.buy.prefer === el.dataset.key) return; S.buy.prefer = el.dataset.key; refreshModelBar(); return loadBuy(); }
+  if (a === 'bchart') { S.buy.chart = el.dataset.key; const d = S.buy.data, w = $('#worth'); if (d && w) w.outerHTML = worthCard(d, new Set(d.avoid.map(x => x.id))); return; }
   if (a === 'mmode') {
     if (el.dataset.key === 'auto') { S.buy.modelMode = 'auto'; refreshModelBar(); return loadBuy(); }
     if (!S.buy.models.size) return openPicker();
@@ -963,18 +1136,33 @@ document.addEventListener('click', async e => {
   }
   if (a === 'picker') return openPicker();
   if (a === 'picker-close') return closePicker();
-  if (a === 'picker-more') { S.picker.more = !S.picker.more; const r = $('#modal-root'); const body = r.querySelector('.modal-body'); const y = body.scrollTop; r.innerHTML = pickerView(); r.querySelector('.modal-body').scrollTop = y; return; }
-  if (a === 'picker-clear') { S.picker.draft.clear(); document.querySelectorAll('[data-mpick]').forEach(c => { c.checked = false; c.closest('.mrow').classList.remove('on'); c.closest('.mrow').querySelector('.tick').classList.remove('on'); }); $('#picker-foot').innerHTML = pickerFoot(); return; }
+  if (a === 'picker-tab') { const m = el.dataset.tab === 'more'; if (m === !!S.picker.more) return; S.picker.more = m; S.picker.open = null; rerenderPicker(); $('#modal-root .modal-body').scrollTop = 0; return; }
+  if (a === 'picker-row') return togglePickerRow(el.dataset.id);
+  if (a === 'picker-clear') { S.picker.draft.clear(); document.querySelectorAll('[data-mpick]').forEach(c => { c.checked = false; c.closest('.mrow').classList.remove('on'); c.closest('.mrow').querySelector('.tick').classList.remove('on'); }); $('#picker-foot').innerHTML = pickerFoot(); $('.ptabs').innerHTML = pickerTabs(); return; }
   if (a === 'picker-suggest') {
     // the smallest tested model that passes each picked task (cheapest hardware that does the job)
     const tested = S.mdata.models.filter(m => m.tested);
     S.buy.tasks.forEach(k => { const ok = tested.filter(m => m.quality[k] && m.quality[k].pass).sort((x, y) => x.file_mb - y.file_mb); if (ok[0]) S.picker.draft.add(ok[0].id); });
-    const r = $('#modal-root'); const y = r.querySelector('.modal-body').scrollTop; r.innerHTML = pickerView(); r.querySelector('.modal-body').scrollTop = y;
+    S.picker.more = false; rerenderPicker();
     return toast('Ticked the smallest model that passes each of your tasks.');
   }
   if (a === 'picker-use') {
     S.buy.models = new Set(S.picker.draft); S.buy.modelMode = 'pick';
     closePicker(); refreshModelBar(); return loadBuy();
+  }
+  if (a === 'bench-recheck') { S.bench = null; $('#bench-status').outerHTML = benchStatus(); S.bench = await api('/api/bench/status?fresh=1'); $('#bench-status').outerHTML = benchStatus(); return refreshEstimate(); }
+  if (a === 'bench-update') {
+    try { const o = await api('/api/bench/update', {}); S.mdata = null; S.cat = await api('/api/catalogue'); S.lib = await api('/api/library'); refreshSetupBits();
+      toast(o.added.length || o.updated.length ? `Quality table updated: ${[...o.added, ...o.updated].join(', ')}` : `Quality table rebuilt: ${o.models} models, nothing new.`); }
+    catch (err) { toast(err.message); }
+    return;
+  }
+  if (a === 'outputs-hide') { S.outputs = null; el.closest('.note').remove(); return; }
+  if (a === 'bench-model') {
+    closePicker(); S.chosen = new Set([el.dataset.lib]); S.mode = 'quality';
+    TASKS.forEach(t => { S.sel[t.key] = S.buy.tasks.has(t.key); });
+    toast('Picked for a full quality benchmark. Check the time estimate, then start.');
+    return go('setup');
   }
   if (a === 'pc') { e.preventDefault(); return openDrawer(el.dataset.id); }
   if (a === 'drawer-close') return closeDrawer();
@@ -992,7 +1180,7 @@ document.addEventListener('change', e => {
   if (mp) {
     e.target.checked ? S.picker.draft.add(mp) : S.picker.draft.delete(mp);
     const row = e.target.closest('.mrow'); row.classList.toggle('on', e.target.checked); row.querySelector('.tick').classList.toggle('on', e.target.checked);
-    $('#picker-foot').innerHTML = pickerFoot(); return;
+    $('#picker-foot').innerHTML = pickerFoot(); $('.ptabs').innerHTML = pickerTabs(); return;
   }
   const id = e.target.dataset.pick;
   if (id) { e.target.checked ? S.chosen.add(id) : S.chosen.delete(id); return refreshSetupBits(); }

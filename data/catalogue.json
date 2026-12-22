@@ -1,14 +1,14 @@
 {
- "version": 1,
- "built": "2026-12-15 18:24",
- "source": "SLM_Bench full_n200: 200 records per task, seed 42, Q4_K_M, 8 threads",
+ "version": 2,
+ "built": "2026-12-22 16:18",
+ "source": "SLM_Bench full_n200: 200 records per task, seed 42, greedy decoding",
  "reference_machine": {
   "name": "Reference laptop (AMD Ryzen, 8 cores, 16 GB)",
   "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
   "cores": 8,
   "ram_gb": 16,
-  "decode_gbps": 23.6,
-  "prefill_gbps": 131.2
+  "decode_gbps": 21.3,
+  "prefill_gbps": 129.9
  },
  "tasks": {
   "summarise": {
@@ -16,8 +16,8 @@
    "metric": "ROUGE-Lsum",
    "threshold": 0.25,
    "job": "summarise a 1-page article",
-   "prompt_tokens": 780,
-   "output_tokens": 69
+   "prompt_tokens": 781,
+   "output_tokens": 67
   },
   "extract": {
    "label": "Pull info from documents",
@@ -25,18 +25,100 @@
    "threshold": 0.2,
    "job": "pull info from 1 document",
    "prompt_tokens": 353,
-   "output_tokens": 218
+   "output_tokens": 209
   },
   "redact": {
    "label": "Hide personal details",
    "metric": "F1 (model + rules)",
    "threshold": 0.7,
    "job": "hide personal details in 1 document",
-   "prompt_tokens": 292,
-   "output_tokens": 113
+   "prompt_tokens": 294,
+   "output_tokens": 96
   }
  },
  "models": [
+  {
+   "id": "qwen3508bq4km",
+   "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
+   "name": "Qwen3 0.8B",
+   "params_b": 0.8,
+   "quant": "Q4_K_M",
+   "file_mb": 507.8,
+   "match": [
+    "qwen3508bq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.13713080168776368,
+     "ci": [
+      0.10273102894198213,
+      0.1711997745687704
+     ],
+     "extra": {
+      "valid_json": 0.535
+     }
+    },
+    "redact": {
+     "score": 0.6227316141356256,
+     "ci": [
+      0.5648720211827009,
+      0.680815218519476
+     ],
+     "extra": {
+      "valid_json": 0.94,
+      "leakage": 0.09443978765018161,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.24457589510284475,
+     "ci": [
+      0.23368520523460254,
+      0.2555029739666516
+     ],
+     "extra": {
+      "rouge1": 0.346569358425387,
+      "structure_ok": 0.605
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 29.33232888011364,
+     "prefill_tps": 223.3033784402578,
+     "ttft_s": 1.3553230999968946,
+     "total_s": 6.010948000010103,
+     "prompt_tokens": 353.665,
+     "output_tokens": 170.4,
+     "peak_rss_mb": 859.79296875,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-12-19 19:32"
+    },
+    "redact": {
+     "decode_tps": 29.47997494448771,
+     "prefill_tps": 223.85036601302335,
+     "ttft_s": 1.3182627000205684,
+     "total_s": 2.576841999980388,
+     "prompt_tokens": 299.045,
+     "output_tokens": 67.925,
+     "peak_rss_mb": 850.3125,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-12-19 19:45"
+    },
+    "summarise": {
+     "decode_tps": 27.696556494250288,
+     "prefill_tps": 222.00804258514196,
+     "ttft_s": 4.031449300004169,
+     "total_s": 5.585359200020321,
+     "prompt_tokens": 784.0,
+     "output_tokens": 51.65,
+     "peak_rss_mb": 910.90625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-12-19 19:08"
+    }
+   },
+   "no_think": true
+  },
   {
    "id": "llama321binstructq4km",
    "file": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
@@ -90,7 +172,9 @@
      "total_s": 8.078692733500029,
      "prompt_tokens": 362.035,
      "output_tokens": 173.4,
-     "peak_rss_mb": 1641.546875
+     "peak_rss_mb": 1641.546875,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 13:21"
     },
     "redact": {
      "decode_tps": 28.260265004763085,
@@ -99,7 +183,9 @@
      "total_s": 13.278366793000023,
      "prompt_tokens": 301.11,
      "output_tokens": 329.16,
-     "peak_rss_mb": 1366.79296875
+     "peak_rss_mb": 1366.79296875,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 14:05"
     },
     "summarise": {
      "decode_tps": 28.07973418697017,
@@ -108,7 +194,9 @@
      "total_s": 7.013901155999665,
      "prompt_tokens": 785.41,
      "output_tokens": 70.445,
-     "peak_rss_mb": 1514.75390625
+     "peak_rss_mb": 1514.75390625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 14:29"
     }
    }
   },
@@ -165,7 +253,9 @@
      "total_s": 11.923797720499897,
      "prompt_tokens": 346.19,
      "output_tokens": 225.42,
-     "peak_rss_mb": 1916.6328125
+     "peak_rss_mb": 1916.6328125,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 15:09"
     },
     "redact": {
      "decode_tps": 23.489650701643463,
@@ -174,7 +264,9 @@
      "total_s": 4.862664982999922,
      "prompt_tokens": 286.14,
      "output_tokens": 65.495,
-     "peak_rss_mb": 1657.765625
+     "peak_rss_mb": 1657.765625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 15:25"
     },
     "summarise": {
      "decode_tps": 22.89772878905779,
@@ -183,9 +275,93 @@
      "total_s": 10.010380361000207,
      "prompt_tokens": 776.355,
      "output_tokens": 97.305,
-     "peak_rss_mb": 1772.91015625
+     "peak_rss_mb": 1772.91015625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 15:59"
     }
    }
+  },
+  {
+   "id": "qwen352bq4km",
+   "file": "Qwen3.5-2B-Q4_K_M.gguf",
+   "name": "Qwen3 2B",
+   "params_b": 2.0,
+   "quant": "Q4_K_M",
+   "file_mb": 1221.5,
+   "match": [
+    "qwen352bq4km"
+   ],
+   "quality": {
+    "extract": {
+     "score": 0.196113074204947,
+     "ci": [
+      0.15842363805922552,
+      0.23744434931506844
+     ],
+     "extra": {
+      "valid_json": 0.66
+     }
+    },
+    "redact": {
+     "score": 0.7954545454545455,
+     "ci": [
+      0.7597303981065663,
+      0.8298181940405086
+     ],
+     "extra": {
+      "valid_json": 1.0,
+      "leakage": 0.06314613020396759,
+      "with_rules": true
+     }
+    },
+    "summarise": {
+     "score": 0.2531971166957001,
+     "ci": [
+      0.24301874435991108,
+      0.26252487593640506
+     ],
+     "extra": {
+      "rouge1": 0.36963686657308725,
+      "structure_ok": 0.96
+     }
+    }
+   },
+   "measured": {
+    "extract": {
+     "decode_tps": 15.12161426211615,
+     "prefill_tps": 109.24678397770244,
+     "ttft_s": 2.846494099998381,
+     "total_s": 12.274222100008046,
+     "prompt_tokens": 353.77,
+     "output_tokens": 201.53,
+     "peak_rss_mb": 1572.75390625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-12-19 21:22"
+    },
+    "redact": {
+     "decode_tps": 15.09820114508402,
+     "prefill_tps": 108.90346195406987,
+     "ttft_s": 2.7449193999927957,
+     "total_s": 5.146322899992811,
+     "prompt_tokens": 299.115,
+     "output_tokens": 38.64,
+     "peak_rss_mb": 1579.78515625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-12-19 21:39"
+    },
+    "summarise": {
+     "decode_tps": 15.173639056285644,
+     "prefill_tps": 107.06071211136867,
+     "ttft_s": 8.237225599994417,
+     "total_s": 12.502126000006683,
+     "prompt_tokens": 784.0,
+     "output_tokens": 69.67,
+     "peak_rss_mb": 1632.578125,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-12-19 20:27"
+    }
+   },
+   "no_think": true
   },
   {
    "id": "llama323binstructq4km",
@@ -240,7 +416,9 @@
      "total_s": 55.907528862500115,
      "prompt_tokens": 362.15,
      "output_tokens": 276.555,
-     "peak_rss_mb": 2967.8515625
+     "peak_rss_mb": 2967.8515625,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 19:06"
     },
     "redact": {
      "decode_tps": 11.653041904980551,
@@ -249,7 +427,9 @@
      "total_s": 8.766906168500027,
      "prompt_tokens": 301.885,
      "output_tokens": 48.835,
-     "peak_rss_mb": 2887.39453125
+     "peak_rss_mb": 2887.39453125,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 19:36"
     },
     "summarise": {
      "decode_tps": 11.24436947531485,
@@ -258,7 +438,9 @@
      "total_s": 19.258235948999754,
      "prompt_tokens": 785.41,
      "output_tokens": 78.935,
-     "peak_rss_mb": 2950.328125
+     "peak_rss_mb": 2950.328125,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 20:40"
     }
    }
   },
@@ -315,7 +497,9 @@
      "total_s": 23.426141703499454,
      "prompt_tokens": 346.245,
      "output_tokens": 225.71,
-     "peak_rss_mb": 2893.4296875
+     "peak_rss_mb": 2893.4296875,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 21:59"
     },
     "redact": {
      "decode_tps": 12.34889573972012,
@@ -324,7 +508,9 @@
      "total_s": 10.177623723999423,
      "prompt_tokens": 286.185,
      "output_tokens": 72.915,
-     "peak_rss_mb": 2623.9375
+     "peak_rss_mb": 2623.9375,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 22:33"
     },
     "summarise": {
      "decode_tps": 12.037963130907162,
@@ -333,7 +519,9 @@
      "total_s": 16.29233070750015,
      "prompt_tokens": 776.38,
      "output_tokens": 53.185,
-     "peak_rss_mb": 2687.52734375
+     "peak_rss_mb": 2687.52734375,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-13 23:28"
     }
    }
   },
@@ -390,7 +578,9 @@
      "total_s": 43.22775989749942,
      "prompt_tokens": 346.455,
      "output_tokens": 187.675,
-     "peak_rss_mb": 5351.4375
+     "peak_rss_mb": 5351.4375,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-14 01:53"
     },
     "redact": {
      "decode_tps": 0.997259806501761,
@@ -399,7 +589,9 @@
      "total_s": 188.5910983340002,
      "prompt_tokens": 286.22,
      "output_tokens": 48.915,
-     "peak_rss_mb": 5169.21484375
+     "peak_rss_mb": 5169.21484375,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-14 12:22"
     },
     "summarise": {
      "decode_tps": 5.68920580688558,
@@ -408,7 +600,9 @@
      "total_s": 33.595530235499176,
      "prompt_tokens": 776.38,
      "output_tokens": 45.61,
-     "peak_rss_mb": 5268.36328125
+     "peak_rss_mb": 5268.36328125,
+     "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+     "date": "2026-11-14 14:15"
     }
    }
   }

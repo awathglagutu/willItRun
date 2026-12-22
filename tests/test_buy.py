@@ -4,7 +4,7 @@
 """
 import unittest
 
-from willitrun import analysis, buy
+from willitrun import analysis, buy, models
 
 CAT = analysis.load_json("catalogue.json")
 ALL = ["summarise", "extract", "redact"]
@@ -64,6 +64,49 @@ class BuyEngine(unittest.TestCase):
         self.assertEqual(r["hidden_other"], 2)
         _, pcs2 = run(ALL, other=True)
         self.assertIn("L13", pcs2)
+
+    def test_quality_levels_are_rounded(self):
+        # within 4% of the best tested model is "top": 200 documents cannot separate closer models
+        self.assertEqual(buy.quality_level(0.28, 0.29, 0.25), 3)
+        self.assertEqual(buy.quality_level(0.27, 0.29, 0.25), 2)
+        self.assertEqual(buy.quality_level(0.25, 0.29, 0.25), 1)
+        self.assertEqual(buy.quality_level(0.19, 0.23, 0.20), 0)
+
+    def test_accuracy_preference_never_lowers_quality(self):
+        r_speed = buy.recommend(ALL, 4500, "any", False, CAT, prefer="speed")
+        r_acc = buy.recommend(ALL, 4500, "any", False, CAT, prefer="quality")
+        acc = {v["id"]: v for v in r_acc["all"]}
+        for v in r_speed["all"]:
+            for k in ALL:
+                a, b = v["tasks"][k], acc[v["id"]]["tasks"][k]
+                if a["rank"] >= 2 and b["rank"] >= 2:
+                    self.assertGreaterEqual(b["q_level"], a["q_level"], (v["id"], k))
+                    self.assertLessEqual(b["job_s"], 120)
+
+    def test_alternative_names_a_real_trade_off(self):
+        _, pcs = run(ALL, kind="any")
+        for v in pcs.values():
+            for t in v["tasks"].values():
+                if t.get("alt"):
+                    self.assertNotEqual(t["alt"]["q_level"], t["q_level"])
+                    self.assertGreater(t["alt"]["job_s"], t["job_s"])   # speed preference: the alternative is slower
+
+    def test_ladder_steps_get_better_and_pricier(self):
+        r, _ = run(ALL, kind="any")
+        self.assertEqual([row["key"] for row in r["ladder"]], ALL)
+        for row in r["ladder"]:
+            lv = [st["level"] for st in row["steps"]]
+            price = [st["price_rm"] for st in row["steps"]]
+            self.assertEqual(lv, sorted(set(lv)))
+            self.assertEqual(price, sorted(price))
+            for st in row["steps"]:
+                if st.get("quick_pc"):
+                    self.assertLessEqual(st["quick_pc"]["job_s"], 30)
+
+    def test_chosen_models_have_no_quality_ladder(self):
+        chosen = [m for m in models.pool(CAT, []) if m["tested"]][:1]
+        r = buy.recommend(["summarise"], 4500, "laptop", False, CAT, None, chosen)
+        self.assertIsNone(r["ladder"])
 
     def test_speed_ranges_are_ordered(self):
         _, pcs = run(ALL, kind="any")

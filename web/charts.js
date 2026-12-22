@@ -189,26 +189,42 @@ const Charts = {
   },
 
   /* Price vs score for every PC in the list. points: {x price, y score, label, tier} */
-  priceScore({ points, budget }) {
-    const W = 640, H = 300, l = 46, r = 20, t = 18, b = 42;
+  priceScore({ points, budget, ticks, frontier, yTitle }) {
+    // ticks: [{v, label}] for a stepped (level) axis; frontier: draw the best value reachable at each price
+    // as a step line instead of joining every dot (what more money actually buys).
+    const W = 640, H = 300, l = ticks ? 70 : 46, r = 20, t = 18, b = 42;
     const xs = points.map(p => p.x), xmn = Math.floor(Math.min(...xs, budget) / 1000) * 1000, xmx = Math.ceil(Math.max(...xs, budget) / 1000) * 1000;
-    const ymn = Math.max(0, Math.floor((Math.min(...points.map(p => p.y)) - 8) / 10) * 10), step = 10;
-    const X = v => l + (W - l - r) * (v - xmn) / ((xmx - xmn) || 1), Y = v => t + (H - t - b) * (1 - (v - ymn) / (100 - ymn));
+    const ymn = ticks ? 0 : Math.max(0, Math.floor((Math.min(...points.map(p => p.y)) - 8) / 10) * 10), step = 10;
+    const pad = ticks ? 8 : 0;
+    const X = v => l + (W - l - r) * (v - xmn) / ((xmx - xmn) || 1), Y = v => t + pad + (H - t - b - 2 * pad) * (1 - (v - ymn) / (100 - ymn));
     let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price versus how well the task runs">`;
-    for (let v = ymn; v <= 100.01; v += step) s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/><text x="${l - 8}" y="${Y(v) + 4}" font-size="11" fill="${C.muted}" text-anchor="end">${Math.round(v)}</text>`;
+    if (ticks) ticks.forEach(k => { s += `<line x1="${l}" x2="${W - r}" y1="${Y(k.v)}" y2="${Y(k.v)}" stroke="${C.grid}"/><text x="${l - 8}" y="${Y(k.v) + 4}" font-size="11" fill="${C.muted}" text-anchor="end">${esc(k.label)}</text>`; });
+    else for (let v = ymn; v <= 100.01; v += step) s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/><text x="${l - 8}" y="${Y(v) + 4}" font-size="11" fill="${C.muted}" text-anchor="end">${Math.round(v)}</text>`;
     for (let v = xmn; v <= xmx; v += 1000) s += `<text x="${X(v)}" y="${H - b + 18}" font-size="11" fill="${C.muted}" text-anchor="middle">${v / 1000}k</text>`;
     s += `<rect class="fade" x="${X(budget)}" y="${t}" width="${Math.max(0, W - r - X(budget))}" height="${H - t - b}" fill="${C.red}" opacity=".05"/>`;
     s += `<line x1="${X(budget)}" x2="${X(budget)}" y1="${t}" y2="${H - b}" stroke="${C.red}" stroke-dasharray="5 4"/><text x="${X(budget) + 6}" y="${H - b - 8}" font-size="11" fill="${C.red}">your budget</text>`;
     const sorted = [...points].sort((a, b) => a.x - b.x);
-    s += `<polyline class="fade" points="${sorted.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${C.gray}" stroke-width="1.5"/>`;
+    if (frontier) {
+      let best = -1, path = '';
+      sorted.forEach((p, i) => {
+        if (p.y <= best) return;
+        path += i === 0 || best < 0 ? `M${X(p.x)},${Y(p.y)}` : `H${X(p.x)}V${Y(p.y)}`;
+        best = p.y;
+      });
+      path += `H${W - r}`;
+      s += `<path class="fade" d="${path}" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linejoin="round" opacity=".55"/>`;
+    } else {
+      s += `<polyline class="fade" points="${sorted.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${C.gray}" stroke-width="1.5"/>`;
+    }
     sorted.forEach((p, i) => {
       const hl = !!p.tier, jr = p.tier === 'JUST RIGHT' || p.tier === 'just_right', col = jr ? C.accent : (hl ? C.ink : (p.avoid ? C.red : C.gray));
       const fill = hl ? col : (p.avoid ? '#F3C9C1' : '#fff');
-      s += `<circle class="pt pop" ${p.id ? `data-act="pc" data-id="${esc(p.id)}" style="cursor:pointer;animation-delay:${i * 40}ms"` : `style="animation-delay:${i * 40}ms"`} cx="${X(p.x)}" cy="${Y(p.y)}" r="${hl ? 8 : 5.5}" fill="${fill}" stroke="${col}" stroke-width="2"><title>${esc(p.label)}: RM ${p.x.toLocaleString()} · score ${p.y}${p.avoid ? ' · avoid' : ''}</title></circle>`;
-      if (hl) s += `<text class="fade" x="${X(p.x) < l + 40 ? X(p.x) - 6 : X(p.x)}" y="${jr ? Y(p.y) - 14 : Y(p.y) + 24}" font-size="12" font-weight="600" fill="${col}" text-anchor="${X(p.x) < l + 40 ? 'start' : 'middle'}">${esc(p.tierLabel)}</text>`;
+      s += `<circle class="pt pop" ${p.id ? `data-act="pc" data-id="${esc(p.id)}" style="cursor:pointer;animation-delay:${i * 40}ms"` : `style="animation-delay:${i * 40}ms"`} cx="${X(p.x)}" cy="${Y(p.y)}" r="${hl ? 8 : 5.5}" fill="${fill}" stroke="${col}" stroke-width="2"><title>${esc(p.label)}: RM ${p.x.toLocaleString()} · ${esc(p.value || `score ${p.y}`)}${p.avoid ? ' · avoid' : ''}</title></circle>`;
+      const below = !jr && Y(p.y) + 24 < H - b - 2;   // label under the dot unless that hits the price axis
+      if (hl) s += `<text class="fade" x="${X(p.x) < l + 40 ? X(p.x) - 6 : X(p.x)}" y="${below ? Y(p.y) + 24 : Y(p.y) - 14}" font-size="12" font-weight="600" fill="${col}" text-anchor="${X(p.x) < l + 40 ? 'start' : 'middle'}">${esc(p.tierLabel)}</text>`;
     });
     s += `<text x="${(l + W - r) / 2}" y="${H - 6}" font-size="12" fill="${C.muted}" text-anchor="middle">Price (RM) →</text>`;
-    s += `<text x="12" y="${(t + H - b) / 2}" font-size="12" fill="${C.muted}" text-anchor="middle" transform="rotate(-90 12 ${(t + H - b) / 2})">How well it runs (0–100) →</text>`;
+    if (!ticks) s += `<text x="12" y="${(t + H - b) / 2}" font-size="12" fill="${C.muted}" text-anchor="middle" transform="rotate(-90 12 ${(t + H - b) / 2})">${esc(yTitle || 'How well it runs (0–100) →')}</text>`;
     return s + '</svg>';
   },
 };

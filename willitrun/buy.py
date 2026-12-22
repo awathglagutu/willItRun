@@ -7,7 +7,11 @@ For every PC in data/pcs.csv (made from the research workbook by tools/import_pc
 2. Real speed     x efficiency (data/calibration.json). Computed at the central value and at a low and a high
                   value, so every speed is a range and a verdict that flips inside the range is "borderline".
 3. Each task      for every test-lab model that fits in RAM (RAM - 4 GB for Windows): seconds per job and whether
-                  its quality passes the task's bar. The best model is kept.
+                  its quality passes the task's bar. The best model is kept: with prefer="speed" the quickest
+                  good-enough one, with prefer="quality" the one at the highest quality LEVEL that still finishes
+                  within 2 minutes. The pick for the other preference is kept too ("alt"), so the screen can name
+                  the trade-off. Quality is reported in rounded levels (quality_level) because 200 documents
+                  cannot separate models a few percent apart.
 4. Several tasks  the PC is only as good as its weakest chosen task (lowest rank, lowest score).
 
 Then: Just right (cheapest PC at the best level reachable, inside the budget when possible), Budget (cheapest
@@ -29,6 +33,19 @@ RANK_LABEL = {3: "Runs all your tasks well", 2: "Works, but slowly", 1: "Runs, b
 RANK_LABEL_CHOSEN = {3: "Runs your models well", 2: "Works, but slowly", 1: "Too slow to use", 0: "Your models won't fit"}
 RANK_LEVEL = {3: "green", 2: "amber", 1: "amber", 0: "red"}
 CONF = {"High": 2, "Medium": 1, "Low": 0}
+# Quality levels, relative to the best tested model for the task. Rounded on purpose: on 200 documents a few
+# percent is within the noise, so 0.28 vs 0.29 ROUGE is "the same quality", not a ranking.
+Q_TOP, Q_NEAR = 0.96, 0.90
+Q_LABEL = {3: "Top quality", 2: "Near top", 1: "Passes", 0: "Below pass mark"}
+PREFS = ("speed", "quality")
+
+
+def quality_level(q, best_q, threshold):
+    """0 below the pass mark, 1 passes, 2 near the best tested model, 3 as good as the best (within noise)."""
+    if q is None or q < threshold:
+        return 0
+    r = q / best_q if best_q else 0
+    return 3 if r >= Q_TOP else 2 if r >= Q_NEAR else 1
 
 
 # ---------------------------------------------------------------- data
@@ -71,8 +88,17 @@ def spec_gbps(pc):
     return round(pc["mem_mts"] * pc["bus_bits"] / 8000, 1)
 
 
-def task_pick(file_profile, free_gb, task_key, catalogue):
-    """Best catalogue model for one task on a machine with this profile and free RAM."""
+def _pick(good, prefer):
+    if prefer == "quality":   # highest level that finishes in time; within a level the quicker one
+        return max(good, key=lambda o: (o["q_level"], o["job_s"] <= predict.GREEN_SECONDS, -o["job_s"]))
+    # a quick, good-enough model beats a slightly more accurate slow one; then the most accurate
+    return max(good, key=lambda o: (o["job_s"] <= predict.GREEN_SECONDS, o["quality"], -o["job_s"]))
+
+
+def task_pick(file_profile, free_gb, task_key, catalogue, prefer="speed"):
+    """Best catalogue model for one task on a machine with this profile and free RAM.
+    Also returns, in pick["alt"], what the other preference would pick (when it is a different model), and in
+    pick["by_level"] the quickest model reaching each quality level in time: what this PC can do at its best."""
     task = catalogue["tasks"][task_key]
     best_q = max(m["quality"][task_key]["score"] for m in catalogue["models"] if task_key in m["quality"]) or 1
     opts = []
@@ -85,17 +111,23 @@ def task_pick(file_profile, free_gb, task_key, catalogue):
         sp = predict.speed(m["file_mb"], file_profile, task)
         q = m["quality"][task_key]["score"]
         opts.append({"model": m["name"], "file_mb": m["file_mb"], "quality": round(q, 3), "good_enough": q >= task["threshold"],
+                     "q_level": quality_level(q, best_q, task["threshold"]), "q_rel": round(q / best_q, 3),
                      "job_s": sp["job_s"], "decode_tps": sp["decode_tps"], "ram_need_gb": need,
                      "score": predict.score(q, best_q, sp["job_s"])})
     if not opts:
         return None, 0
     good = [o for o in opts if o["good_enough"] and o["job_s"] <= predict.AMBER_SECONDS]
     if good:
-        # a quick, good-enough model beats a slightly more accurate slow one; then the most accurate
-        pick = max(good, key=lambda o: (o["job_s"] <= predict.GREEN_SECONDS, o["quality"], -o["job_s"]))
+        pick = dict(_pick(good, prefer))
         rank = 3 if pick["job_s"] <= predict.GREEN_SECONDS else 2
+        other = _pick(good, "speed" if prefer == "quality" else "quality")
+        pick["alt"] = ({k: other[k] for k in ("model", "file_mb", "quality", "q_level", "job_s", "ram_need_gb")}
+                       if other["model"] != pick["model"] and other["q_level"] != pick["q_level"] else None)
+        pick["by_level"] = {lv: {k: o[k] for k in ("model", "q_level", "job_s")} for lv in (1, 2, 3)
+                            for o in [min((x for x in good if x["q_level"] >= lv), key=lambda x: x["job_s"], default=None)] if o}
     else:
-        pick = max(opts, key=lambda o: o["score"])
+        pick = dict(max(opts, key=lambda o: o["score"]))
+        pick["alt"], pick["by_level"] = None, {}
         rank = 1
     return pick, rank
 
@@ -123,7 +155,7 @@ def chosen_pick(file_profile, free_gb, task_key, catalogue, chosen):
     return pick, worst["rank"], per
 
 
-def evaluate_profile(decode_gbps, prefill_gbps, ram_gb, task_keys, catalogue, chosen=None):
+def evaluate_profile(decode_gbps, prefill_gbps, ram_gb, task_keys, catalogue, chosen=None, prefer="speed"):
     profile = {"decode_gbps": decode_gbps, "prefill_gbps": prefill_gbps}
     free = ram_gb - OS_RESERVE_GB
     out, ranks, scores = {}, [], []
@@ -134,20 +166,20 @@ def evaluate_profile(decode_gbps, prefill_gbps, ram_gb, task_keys, catalogue, ch
             ranks.append(rank)
             scores.append(min(r["score"] for r in per))
             continue
-        pick, rank = task_pick(profile, free, k, catalogue)
+        pick, rank = task_pick(profile, free, k, catalogue, prefer)
         out[k] = {"pick": pick, "rank": rank}
         ranks.append(rank)
         scores.append(pick["score"] if pick else 0)
     return out, (min(ranks) if ranks else 0), (min(scores) if scores else 0)
 
 
-def evaluate(pc, task_keys, catalogue, eff, chosen=None):
+def evaluate(pc, task_keys, catalogue, eff, chosen=None, prefer="speed"):
     ref = catalogue["reference_machine"]
     spec = spec_gbps(pc)
     prefill = ref["prefill_gbps"] * (pc["cores"] or ref.get("cores") or 8) / (ref.get("cores") or 8)
     runs = {}
     for name, e in eff.items():
-        runs[name] = evaluate_profile(spec * e, prefill, pc["ram_gb"], task_keys, catalogue, chosen)
+        runs[name] = evaluate_profile(spec * e, prefill, pc["ram_gb"], task_keys, catalogue, chosen, prefer)
     tasks_mid, rank, score = runs["mid"]
     tasks = {}
     for k in task_keys:
@@ -161,6 +193,11 @@ def evaluate(pc, task_keys, catalogue, eff, chosen=None):
             tasks[k].update(p)
             tasks[k]["job_range"] = [round(hi["job_s"]), round(lo["job_s"])]
             tasks[k]["words_range"] = [round(lo["decode_tps"] * 0.75, 1), round(hi["decode_tps"] * 0.75, 1)]
+            a = p.get("alt")
+            if a:
+                alo = predict.speed(a["file_mb"], {"decode_gbps": spec * eff["low"], "prefill_gbps": prefill}, task)
+                ahi = predict.speed(a["file_mb"], {"decode_gbps": spec * eff["high"], "prefill_gbps": prefill}, task)
+                tasks[k]["alt"] = {**a, "job_range": [round(ahi["job_s"]), round(alo["job_s"])]}
     weakest = min(task_keys, key=lambda k: (tasks[k]["rank"], tasks[k].get("score", 0)))
     models_on_pc = None
     if chosen:
@@ -179,11 +216,19 @@ def evaluate(pc, task_keys, catalogue, eff, chosen=None):
                 "words_range": [round(spec * eff["low"] / predict.size_gb(m["file_mb"]) * 0.75, 1),
                                 round(spec * eff["high"] / predict.size_gb(m["file_mb"]) * 0.75, 1)] if fits else None})
     labels = RANK_LABEL_CHOSEN if chosen else RANK_LABEL
+    quality = None
+    if not chosen:
+        # the PC is only as good as its weakest task, for quality too
+        lv = [tasks[k].get("q_level", 0) if tasks[k]["rank"] >= 2 else 0 for k in task_keys]
+        rel = [tasks[k].get("q_rel", 0) if tasks[k]["rank"] >= 2 else 0 for k in task_keys]
+        spd = [max(0.0, min(1.0, (predict.AMBER_SECONDS - tasks[k]["job_s"]) / (predict.AMBER_SECONDS - 10)))
+               if tasks[k].get("job_s") is not None and tasks[k]["rank"] >= 2 else 0 for k in task_keys]
+        quality = {"level": min(lv), "label": Q_LABEL[min(lv)], "rel": min(rel), "speed_score": round(100 * min(spd))}
     return {"spec_gbps": spec, "eff_gbps": round(spec * eff["mid"], 1),
             "eff_range": [round(spec * eff["low"], 1), round(spec * eff["high"], 1)],
             "rank": rank, "level": RANK_LEVEL[rank], "verdict": labels[rank], "score": score,
             "borderline": len({runs["low"][1], runs["mid"][1], runs["high"][1]}) > 1,
-            "tasks": tasks, "weakest": weakest, "models_on_pc": models_on_pc,
+            "tasks": tasks, "weakest": weakest, "models_on_pc": models_on_pc, "quality": quality,
             "fits": fits_label(pc["ram_gb"], catalogue, chosen)}
 
 
@@ -251,7 +296,8 @@ def why(pc, ev, catalogue, chosen=None):
         else:
             lo, hi = t["job_range"]
             span = f"{lo}-{hi} s" if lo != hi else f"{lo} s"
-            out.append({"kind": "ok" if t["rank"] == 3 else "warn", "text": f"{label}: {t['model']}, about {span} per job"})
+            out.append({"kind": "ok" if t["rank"] == 3 else "warn",
+                        "text": f"{label}: {t['model']}, about {span} per job, {Q_LABEL[t.get('q_level', 1)].lower()}"})
     if pc["confidence"] == "Low":
         out.append({"kind": "warn", "text": "Memory layout not confirmed by the seller: check before buying"})
     if pc["platform"] == "mac":
@@ -288,14 +334,15 @@ def _refine(pick, pool):
     return max(near, key=lambda v: (v["score"], -v["price_rm"])) if near else pick
 
 
-def recommend(task_keys, budget, kind, include_other, catalogue, own=None, chosen=None):
+def recommend(task_keys, budget, kind, include_other, catalogue, own=None, chosen=None, prefer="speed"):
     task_keys = [k for k in task_keys if k in catalogue["tasks"]] or ["summarise"]
+    prefer = prefer if prefer in PREFS else "speed"
     eff = efficiencies()
     pcs = [p for p in load_pcs() if (kind == "any" or p["kind"] == kind) and (include_other or p["platform"] == "x86")]
     hidden_other = 0 if include_other else sum(1 for p in load_pcs() if p["platform"] != "x86" and (kind == "any" or p["kind"] == kind))
     chosen = chosen or None
     labels = RANK_LABEL_CHOSEN if chosen else RANK_LABEL
-    views = [view(p, evaluate(p, task_keys, catalogue, eff, chosen), catalogue, budget, chosen) for p in pcs]
+    views = [view(p, evaluate(p, task_keys, catalogue, eff, chosen, prefer), catalogue, budget, chosen) for p in pcs]
     mode = _mode(task_keys, catalogue, chosen)
     what = "models" if chosen else "tasks"
     if not views:
@@ -376,7 +423,7 @@ def recommend(task_keys, budget, kind, include_other, catalogue, own=None, chose
         if not stick:
             continue
         q = {**p, "bus_bits": 128, "ram_gb": p["ram_gb"] * 2, "price_rm": p["price_rm"] + stick}
-        ev = evaluate(q, task_keys, catalogue, eff, chosen)
+        ev = evaluate(q, task_keys, catalogue, eff, chosen, prefer)
         base = by_id[p["id"]]
         if ev["rank"] <= base["rank"] and ev["score"] < base["score"] + 8:
             continue
@@ -396,7 +443,8 @@ def recommend(task_keys, budget, kind, include_other, catalogue, own=None, chose
 
     your_pc = None
     if own:
-        tasks, rank, score = evaluate_profile(own["decode_gbps"], own["prefill_gbps"], own["ram_gb"], task_keys, catalogue, chosen)
+        tasks, rank, score = evaluate_profile(own["decode_gbps"], own["prefill_gbps"], own["ram_gb"], task_keys, catalogue,
+                                              chosen, prefer)
         enough = rank >= just["rank"] and score >= just["score"] - 5
         ratio = just["eff_gbps"] / own["decode_gbps"] if own["decode_gbps"] else 0
         if enough:
@@ -409,9 +457,48 @@ def recommend(task_keys, budget, kind, include_other, catalogue, own=None, chose
                    "eff_gbps": own["decode_gbps"], "ram_gb": own["ram_gb"], "enough": enough, "text": text}
 
     return {"tasks": [_task(catalogue, k) for k in task_keys], "budget": budget, "kind": kind, "include_other": include_other,
-            "hidden_other": hidden_other, "efficiency": eff, "options": options, "stretch": stretch,
+            "hidden_other": hidden_other, "efficiency": eff, "options": options, "stretch": stretch, "prefer": prefer,
+            "ladder": None if chosen else _ladder(views, task_keys, catalogue, budget, just),
             "avoid": avoid, "upgrades": upgrades[:3], "your_pc": your_pc, "mode": mode,
             "all": sorted(views, key=lambda v: (-v["rank"], -v["score"], v["price_rm"]))}
+
+
+def _ladder(views, task_keys, catalogue, budget, just):
+    """What spending more unlocks. For each task: the cheapest PC on this list that reaches each quality level
+    within 2 minutes per job (whatever the speed/accuracy preference picked). Levels one PC reaches together are
+    merged into one step, so a task where the cheapest PC already gets top quality shows a single step."""
+    def cheapest(able):
+        return min(able, key=lambda x: (x["price_rm"], x["borderline"], -x["score"])) if able else None
+
+    out = []
+    for k in task_keys:
+        steps = []
+        for lv in (1, 2, 3):
+            v = cheapest([x for x in views if lv in (x["tasks"][k].get("by_level") or {})])
+            if not v:
+                continue
+            m = v["tasks"][k]["by_level"][lv]
+            if steps and steps[-1]["pc"] == v["id"]:
+                st = steps[-1]          # same PC reaches this level too: raise that step instead of adding one
+            else:
+                st = {"from_level": lv, "pc": v["id"], "name": v["name"], "price_rm": v["price_rm"],
+                      "over_budget": v["price_rm"] > budget,
+                      "just_right": lv in (just["tasks"][k].get("by_level") or {})}
+                steps.append(st)
+            st.update({"level": lv, "label": Q_LABEL[lv], "model": m["model"], "job_s": round(m["job_s"]),
+                       "quick": m["job_s"] <= predict.GREEN_SECONDS})
+        for st in steps:   # the same level without the wait: cheapest PC that does it in 30 s or less
+            if st["quick"]:
+                st["quick_pc"] = None
+                continue
+            q = cheapest([x for x in views if (x["tasks"][k].get("by_level") or {}).get(st["level"], {}).get("job_s", 1e9)
+                          <= predict.GREEN_SECONDS])
+            st["quick_pc"] = ({"pc": q["id"], "name": q["name"], "price_rm": q["price_rm"], "over_budget": q["price_rm"] > budget,
+                               "job_s": round(q["tasks"][k]["by_level"][st["level"]]["job_s"])} if q else None)
+        top = max(catalogue["models"], key=lambda m: (m["quality"].get(k) or {}).get("score", -1))
+        out.append({"key": k, "label": catalogue["tasks"][k]["label"], "best_model": top["name"],
+                    "max_level": steps[-1]["level"] if steps else 0, "steps": steps})
+    return out
 
 
 def _mode(task_keys, catalogue, chosen):

@@ -64,11 +64,12 @@ def pool(catalogue, lib_models=()):
         n = norm(lm.get("file") or "") + norm(lm.get("name") or "")
         hit = next((u for u in out if u["kind"] == "popular" and any(k in n for k in u["match"])), None)
         if hit:
-            hit["on_your_pc"] = True
+            hit["on_your_pc"], hit["lib_id"] = True, lm["id"]
             continue
         out.append({"id": "lib-" + lm["id"], "name": lm["name"], "kind": "yours", "tested": False,
                     "params_b": lm.get("params_b"), "quant": lm.get("quant"), "file_mb": lm["size_mb"],
                     "kv_mb": lm.get("kv_cache_mb_4k"), "quality": {}, "on_your_pc": True, "file": lm.get("file"),
+                    "lib_id": lm["id"],
                     "reference": None})
 
     for m in out:

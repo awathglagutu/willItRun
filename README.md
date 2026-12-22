@@ -1,7 +1,8 @@
 # Will It Run?
 
 Check whether a computer can run small AI models well, or find a PC that is "just right" for a task.
-FYP 1 prototype: the interface and the light logic are real; the benchmark run itself is simulated.
+The tests run your SLM_Bench scripts for real when they are found next to this folder; otherwise they are
+simulated and labelled that way.
 
 ## Start it
 
@@ -26,7 +27,8 @@ The app only listens on this computer.
 | Quality scores in the "test lab" | Real: your SLM_Bench study, 200 records per task |
 | Speed predictions (the bandwidth rule) | Real formula, calibrated on your study |
 | Estimated test time shown before starting | Real formula |
-| The test run (progress, live speed, results) | **Simulated**, labelled "Simulated test" everywhere |
+| The test run (progress, live speed, results) | **Real** with SLM_Bench + llama-cpp-python (see below); simulated and labelled if they are missing |
+| Quality table after a test | Real: rebuilt from SLM_Bench results after every quality run |
 | Help me buy: PC list and prices | Real: 26 PCs researched from Malaysian stores (Dec 2026), imported from the Excel workbook |
 | Cost comparison | Formula with editable assumptions in `data/costs.json` |
 
@@ -79,7 +81,8 @@ willitrun/
   library.py            "My models": scans folders, adds files, matches files to the catalogue
   predict.py            the prediction rules (speed, memory fit, scores, test time)
   analysis.py           builds the Results screen data
-  jobs.py               the test queue (simulated now; see the docstring for how to plug in SLM_Bench)
+  jobs.py               the test queue: real (bench.py) or simulated
+  bench.py              runs SLM_Bench (prepare_data, speedcheck, run.py, pii-hybrid) and rebuilds the outputs
   buy.py                Help me buy: levels, Just right / Budget / Overkill / Stretch, Avoid, Upgrade tips
   models.py             the model list for the picker: tested + popular untested + GGUF files on this PC
   images.py             matches PC and CPU pictures in Images\ to the PC list
@@ -91,7 +94,7 @@ data/
   upgrades.json         RAM stick prices for upgrade tips
   model_info.json       untested popular models (Q4_K_M file sizes) + makers' MMLU scores with sources
   costs.json            assumptions for the electricity vs subscription comparison
-tools/build_catalogue.py   rebuilds catalogue.json from SLM_Bench\results
+tools/build_catalogue.py   rebuilds catalogue.json from SLM_Bench\results (the app calls it after a test)
 tools/import_pcs.py        rebuilds pcs.csv from the PC_Specs Excel workbook
 tests/test_buy.py          checks for the Help me buy engine (python -m unittest discover tests)
 Images/PcLaptop, Images/Processor   pictures, file name = model name / CPU family
@@ -112,9 +115,27 @@ web/                    the interface (HTML, CSS, JavaScript, SVG charts; no bui
   or in `Images\Processor` named by CPU family (e.g. `AMD Ryzen 5.png`). No match shows a plain icon.
 - **Changed the engine?** Run `python -m unittest discover tests`.
 
-## Next step for FYP 2: make the test real
+## Real benchmarks (Check my PC)
 
-Replace the simulated steps in `_run()` in `willitrun/jobs.py` with calls into `SLM_Bench` (one model per process, like `run.py`):
-speed check = `common.load_model` inside `common.PeakRSS()`, then three short `common.generate` calls per task using
-each task module's `messages()`; quality check = `run.py --n 30 --seed 42` and read its summary. The interface,
-predictions and catalogue do not need to change.
+The app finds `..\SLM_Bench` and `..\SLM_Datasets` next to this folder and uses the Python that has
+llama-cpp-python (SLM_Bench's `.venv` if there is one, otherwise the Python that runs the app). Step 4 of
+Check my PC says whether everything was found, and what to install if not.
+
+- **Speed check**: `speedcheck.py`, 3 real requests per task. Speed and memory on this PC, about a minute
+  per model. Updates "Your PC" everywhere, including Help me buy.
+- **Speed + quality check**: also runs `run.py` (200 records per task, seed 42, the same settings as the study)
+  for every chosen model and task that has no result yet in `SLM_Bench\results\full_n200`. For
+  "Hide personal details" it then runs `baselines.py pii-hybrid` (model + rules). Then the quality table
+  (`data\catalogue.json`) and `results\full_n200\table.csv` are rebuilt automatically, so the new model
+  appears with measured quality on every screen and moves to the tested list in Help me buy's model picker.
+- Results are written next to the study's own files, in the same format; `run_log.txt` gets a line per run.
+- The first run prepares the test data once (`SLM_Bench\data_cache`).
+- Windows is kept awake while a test runs. Cancel stops the current step; finished models and tasks are kept.
+  A model that fails (for example a chat template llama-cpp-python cannot read) is reported and skipped.
+- Models found in `C:\llama.cpp\models` show up in Check my PC automatically. In Help me buy's model picker,
+  untested models on this PC have a "Benchmark it on this PC" link.
+- "Update quality table" (step 4) rebuilds the table from every result in the folder, e.g. after a manual
+  `run.py` or `rescore.py`.
+
+Override paths in `data\settings.json`:
+`"bench": {"dir": "...", "datasets": "...", "python": "...", "results": "...", "threads": 8}`.

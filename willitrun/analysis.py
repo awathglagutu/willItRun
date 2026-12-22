@@ -68,7 +68,7 @@ def build(hw, catalogue, library_models, task_keys):
             m["ram_need_gb"] = r["test"]["peak_ram_gb"]
             m["fit"] = predict.fit(m["ram_need_gb"], free)
         for k, t in tasks.items():
-            if r["test"] and k in r["test"].get("speed", {}):
+            if r["test"] and (r["test"].get("speed", {}).get(k) or {}).get("decode_tps"):
                 sp, sp_src = r["test"]["speed"][k], "simulated" if last.get("simulated") else "measured"
             else:
                 sp, sp_src = predict.speed(r["file_mb"], profile, t), "predicted"

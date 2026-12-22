@@ -62,6 +62,18 @@ def speed(file_mb, profile, task):
             "job_s": round(total, 1)}
 
 
+def job_seconds(ttft_s, decode_tps, typical_tokens, measured_total_s=None, measured_tokens=None, capped=False):
+    """Seconds for one real job, from a speed check.
+    The check stops answers early (speedcheck.py --max-tokens). If no answer was stopped, the model's own
+    answer length was measured, so the measured time is the real job time. If answers were stopped, the real
+    answer is at least that long: use the typical answer length for the task (or the measured length if it
+    was longer) at the measured writing speed."""
+    if measured_total_s and not capped:
+        return measured_total_s
+    tokens = max(typical_tokens or 0, measured_tokens or 0)
+    return (ttft_s or 0) + tokens / decode_tps
+
+
 def speed_words(tps):
     if tps >= 10:
         return "Faster than you can read"
@@ -85,13 +97,16 @@ def score(quality, best_quality, job_s):
     return round(100 * (0.6 * q + 0.4 * s))
 
 
-def estimate_test_seconds(file_mb, profile, tasks, mode, samples=30):
-    """How long a REAL test would take (shown before starting)."""
+def estimate_test_seconds(file_mb, profile, tasks, mode, samples=30, k=1, max_tokens=96):
+    """How long a REAL test would take (shown before starting). Mirrors what speedcheck.py does:
+    start Python, load the model into RAM, a tiny warm-up, then k requests per task, each stopped
+    after max_tokens (or earlier, when a typical answer is shorter)."""
     gb = size_gb(file_mb)
-    t = 3 + 4 * gb  # load the model from disk into RAM
+    t = 6 + 4 * gb  # start Python + llama_cpp, load the model from disk into RAM
+    t += 1          # warm-up
     for task in tasks:
         sp = speed(file_mb, profile, task)
-        t += 3 * (sp["ttft_s"] + 128 / sp["decode_tps"])  # speed probe: 3 short runs
+        t += k * (sp["ttft_s"] + min(max_tokens, task["output_tokens"]) / sp["decode_tps"])
         if mode == "quality":
             t += samples * sp["job_s"]
     return round(t)

@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from willitrun import analysis, buy, hardware, images, jobs, library, predict, models
+from willitrun import analysis, bench, buy, hardware, images, jobs, library, predict, models
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -82,12 +82,15 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/estimate":
                 cat, hw = catalogue(), get_hardware()
                 ids = [x for x in q.get("ids", "").split(",") if x]
-                tasks = [cat["tasks"][k] for k in q.get("tasks", "").split(",") if k in cat["tasks"]]
                 lib = {m["id"]: m for m in library.scan(cat)["models"]}
-                prof = predict.machine_profile(hw, cat, None)
-                secs = sum(predict.estimate_test_seconds(lib[i]["size_mb"], prof, tasks, q.get("mode", "speed"))
-                           for i in ids if i in lib)
-                return self.send_json({"seconds": secs})
+                chosen = [lib[i] for i in ids if i in lib and not lib[i].get("error")]
+                keys = [k for k in q.get("tasks", "").split(",") if k in cat["tasks"]]
+                steps = jobs.plan(chosen, q.get("mode", "speed"), keys, hw, cat)
+                return self.send_json({"seconds": sum(s["est"] for s in steps),
+                                       "quality_runs": sum(s["kind"] == "quality" for s in steps),
+                                       "real": bench.check()["ready"]})
+            if u.path == "/api/bench/status":
+                return self.send_json(bench.check(q.get("fresh") == "1"))
             if u.path == "/api/test/status":
                 return self.send_json(jobs.status())
             if u.path == "/api/results":
@@ -102,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 ids = [i for i in q.get("models", "").split(",") if i]
                 chosen = models.by_ids(models.pool(cat, library.scan(cat)["models"]), ids) if ids else None
                 return self.send_json(buy.recommend(tasks, int(q.get("budget", 4500)), q.get("kind", "laptop"),
-                                                    q.get("other") == "1", cat, own, chosen))
+                                                    q.get("other") == "1", cat, own, chosen, q.get("prefer", "speed")))
             if u.path == "/api/models":
                 cat = catalogue()
                 inf = models.info()
@@ -159,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "Pick at least one model."}, 400)
                 tasks = [k for k in b.get("tasks", []) if k in cat["tasks"]] or list(cat["tasks"])
                 return self.send_json(jobs.start(models, b.get("mode", "speed"), tasks, get_hardware(), cat))
+            if u.path == "/api/bench/update":
+                return self.send_json(bench.update_outputs(bench.config()))
             if u.path == "/api/test/cancel":
                 jobs.cancel()
                 return self.send_json({"ok": True})
