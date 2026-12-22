@@ -145,6 +145,41 @@ const Charts = {
     return s + '</svg>';
   },
 
+  /* Memory layout drawing: sticks or soldered chips, and the lanes they use to reach the processor. */
+  memDiagram(p) {
+    const W = 460, H = 170, lay = String(p.ram_layout || '').toLowerCase(), n = Math.max(1, Math.round(p.bus_bits / 64));
+    const soldered = /soldered|onboard|unified|lpddr/.test(lay + ' ' + String(p.mem_type).toLowerCase()) && !/sodimm|stick/.test(lay);
+    const upg = String(p.upgradeable || '').toLowerCase().startsWith('yes');
+    let slots;
+    if (soldered) slots = Array.from({ length: n }, () => ({ kind: 'chip', filled: true, label: `${+(p.ram_gb / n).toFixed(1)} GB` }));
+    else if (n === 1) slots = upg ? [{ kind: 'stick', filled: true, label: `${p.ram_gb} GB` }, { kind: 'stick', filled: false, label: 'empty' }]
+      : [{ kind: 'stick', filled: true, label: `${p.ram_gb} GB` }];
+    else slots = Array.from({ length: n }, () => ({ kind: 'stick', filled: true, label: `${+(p.ram_gb / n).toFixed(1)} GB` }));
+    const n2 = slots.length, rowGap = Math.min(44, 120 / n2), top = H / 2 - (rowGap * (n2 - 1)) / 2;
+    const cpuX = 330, cpuY = H / 2 - 42;
+    let s = `<svg class="chart memd" viewBox="0 0 ${W} ${H}" role="img" aria-label="${slots.filter(x => x.filled).length} memory channel(s) in use">`;
+    s += `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="14" fill="#F7F6F2" stroke="${C.line}"/>`;
+    slots.forEach((sl, i) => {
+      const y = top + i * rowGap, x0 = 28, len = sl.kind === 'chip' ? 34 : 170, x1 = x0 + len;
+      const ty = cpuY + 20 + (n2 === 1 ? 22 : i * (44 / (n2 - 1)));
+      s += `<path class="fade" d="M${x1},${y} C ${x1 + 60},${y} ${cpuX - 60},${ty} ${cpuX},${ty}" fill="none" stroke="${sl.filled ? C.accent : C.gray}" stroke-width="${sl.filled ? 5 : 3}" ${sl.filled ? '' : 'stroke-dasharray="6 6"'} opacity="${sl.filled ? 0.85 : 0.7}"/>`;
+      if (sl.kind === 'chip') {
+        s += `<rect class="pop" style="animation-delay:${i * 90}ms" x="${x0}" y="${y - 15}" width="34" height="30" rx="5" fill="${C.ink}"/><rect x="${x0 + 7}" y="${y - 9}" width="20" height="18" rx="2" fill="none" stroke="#4A4D55"/>`;
+        s += `<text x="${x0 + 46}" y="${y + 4}" font-size="12" fill="${C.ink}">${esc(sl.label)} soldered</text>`;
+      } else {
+        s += `<g class="pop" style="animation-delay:${i * 90}ms"><rect x="${x0}" y="${y - 13}" width="${len}" height="26" rx="4" fill="${sl.filled ? '#2E7D4F' : '#fff'}" stroke="${sl.filled ? '#1F6B40' : C.gray}" stroke-width="2" ${sl.filled ? '' : 'stroke-dasharray="5 4"'}/>`;
+        if (sl.filled) for (let k = 0; k < 6; k++) s += `<rect x="${x0 + 10 + k * 26}" y="${y - 8}" width="18" height="16" rx="2" fill="#15171C"/>`;
+        else s += `<text x="${x0 + len / 2}" y="${y + 4}" font-size="11.5" text-anchor="middle" fill="${C.muted}">empty slot</text>`;
+        s += '</g>';
+        if (sl.filled) s += `<text x="${x0 + len - 6}" y="${y - 17}" font-size="11" text-anchor="end" fill="${C.ink}">${esc(sl.label)}</text>`;
+      }
+    });
+    s += `<rect x="${cpuX}" y="${cpuY}" width="96" height="80" rx="10" fill="#fff" stroke="${C.ink}" stroke-width="2"/><text x="${cpuX + 48}" y="${cpuY + 36}" font-size="13" font-weight="700" text-anchor="middle" fill="${C.ink}">CPU</text>`;
+    s += `<text x="${cpuX + 48}" y="${cpuY + 56}" font-size="11" text-anchor="middle" fill="${C.muted}">${n === 1 ? '1 channel' : n + ' channels'}</text>`;
+    s += `<text x="${cpuX + 48}" y="${cpuY + 102}" font-size="11.5" text-anchor="middle" font-weight="600" fill="${C.accent}">${p.spec_gbps} GB/s</text>`;
+    return s + '</svg>';
+  },
+
   sparkline(values, color = C.accent) {
     const W = 260, H = 48;
     if (!values || values.length < 2) return `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true"></svg>`;
@@ -154,25 +189,42 @@ const Charts = {
   },
 
   /* Price vs score for every PC in the list. points: {x price, y score, label, tier} */
-  priceScore({ points, budget }) {
-    const W = 640, H = 300, l = 46, r = 20, t = 18, b = 42;
+  priceScore({ points, budget, ticks, frontier, yTitle }) {
+    // ticks: [{v, label}] for a stepped (level) axis; frontier: draw the best value reachable at each price
+    // as a step line instead of joining every dot (what more money actually buys).
+    const W = 640, H = 300, l = ticks ? 70 : 46, r = 20, t = 18, b = 42;
     const xs = points.map(p => p.x), xmn = Math.floor(Math.min(...xs, budget) / 1000) * 1000, xmx = Math.ceil(Math.max(...xs, budget) / 1000) * 1000;
-    const ymn = Math.max(0, Math.floor((Math.min(...points.map(p => p.y)) - 8) / 10) * 10), step = 10;
-    const X = v => l + (W - l - r) * (v - xmn) / ((xmx - xmn) || 1), Y = v => t + (H - t - b) * (1 - (v - ymn) / (100 - ymn));
+    const ymn = ticks ? 0 : Math.max(0, Math.floor((Math.min(...points.map(p => p.y)) - 8) / 10) * 10), step = 10;
+    const pad = ticks ? 8 : 0;
+    const X = v => l + (W - l - r) * (v - xmn) / ((xmx - xmn) || 1), Y = v => t + pad + (H - t - b - 2 * pad) * (1 - (v - ymn) / (100 - ymn));
     let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price versus how well the task runs">`;
-    for (let v = ymn; v <= 100.01; v += step) s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/><text x="${l - 8}" y="${Y(v) + 4}" font-size="11" fill="${C.muted}" text-anchor="end">${Math.round(v)}</text>`;
+    if (ticks) ticks.forEach(k => { s += `<line x1="${l}" x2="${W - r}" y1="${Y(k.v)}" y2="${Y(k.v)}" stroke="${C.grid}"/><text x="${l - 8}" y="${Y(k.v) + 4}" font-size="11" fill="${C.muted}" text-anchor="end">${esc(k.label)}</text>`; });
+    else for (let v = ymn; v <= 100.01; v += step) s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.grid}"/><text x="${l - 8}" y="${Y(v) + 4}" font-size="11" fill="${C.muted}" text-anchor="end">${Math.round(v)}</text>`;
     for (let v = xmn; v <= xmx; v += 1000) s += `<text x="${X(v)}" y="${H - b + 18}" font-size="11" fill="${C.muted}" text-anchor="middle">${v / 1000}k</text>`;
     s += `<rect class="fade" x="${X(budget)}" y="${t}" width="${Math.max(0, W - r - X(budget))}" height="${H - t - b}" fill="${C.red}" opacity=".05"/>`;
     s += `<line x1="${X(budget)}" x2="${X(budget)}" y1="${t}" y2="${H - b}" stroke="${C.red}" stroke-dasharray="5 4"/><text x="${X(budget) + 6}" y="${H - b - 8}" font-size="11" fill="${C.red}">your budget</text>`;
     const sorted = [...points].sort((a, b) => a.x - b.x);
-    s += `<polyline class="fade" points="${sorted.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${C.gray}" stroke-width="1.5"/>`;
+    if (frontier) {
+      let best = -1, path = '';
+      sorted.forEach((p, i) => {
+        if (p.y <= best) return;
+        path += i === 0 || best < 0 ? `M${X(p.x)},${Y(p.y)}` : `H${X(p.x)}V${Y(p.y)}`;
+        best = p.y;
+      });
+      path += `H${W - r}`;
+      s += `<path class="fade" d="${path}" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linejoin="round" opacity=".55"/>`;
+    } else {
+      s += `<polyline class="fade" points="${sorted.map(p => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${C.gray}" stroke-width="1.5"/>`;
+    }
     sorted.forEach((p, i) => {
-      const hl = !!p.tier, col = p.tier === 'JUST RIGHT' ? C.accent : (hl ? C.ink : C.gray);
-      s += `<circle class="pt pop" style="animation-delay:${i * 40}ms" cx="${X(p.x)}" cy="${Y(p.y)}" r="${hl ? 8 : 5}" fill="${hl ? col : '#fff'}" stroke="${col}" stroke-width="2"><title>${esc(p.label)}: RM ${p.x.toLocaleString()} · score ${p.y}</title></circle>`;
-      if (hl) s += `<text class="fade" x="${X(p.x)}" y="${p.tier === 'JUST RIGHT' ? Y(p.y) - 14 : Y(p.y) + 24}" font-size="12" font-weight="600" fill="${col}" text-anchor="middle">${esc(p.tierLabel)}</text>`;
+      const hl = !!p.tier, jr = p.tier === 'JUST RIGHT' || p.tier === 'just_right', col = jr ? C.accent : (hl ? C.ink : (p.avoid ? C.red : C.gray));
+      const fill = hl ? col : (p.avoid ? '#F3C9C1' : '#fff');
+      s += `<circle class="pt pop" ${p.id ? `data-act="pc" data-id="${esc(p.id)}" style="cursor:pointer;animation-delay:${i * 40}ms"` : `style="animation-delay:${i * 40}ms"`} cx="${X(p.x)}" cy="${Y(p.y)}" r="${hl ? 8 : 5.5}" fill="${fill}" stroke="${col}" stroke-width="2"><title>${esc(p.label)}: RM ${p.x.toLocaleString()} · ${esc(p.value || `score ${p.y}`)}${p.avoid ? ' · avoid' : ''}</title></circle>`;
+      const below = !jr && Y(p.y) + 24 < H - b - 2;   // label under the dot unless that hits the price axis
+      if (hl) s += `<text class="fade" x="${X(p.x) < l + 40 ? X(p.x) - 6 : X(p.x)}" y="${below ? Y(p.y) + 24 : Y(p.y) - 14}" font-size="12" font-weight="600" fill="${col}" text-anchor="${X(p.x) < l + 40 ? 'start' : 'middle'}">${esc(p.tierLabel)}</text>`;
     });
     s += `<text x="${(l + W - r) / 2}" y="${H - 6}" font-size="12" fill="${C.muted}" text-anchor="middle">Price (RM) →</text>`;
-    s += `<text x="12" y="${(t + H - b) / 2}" font-size="12" fill="${C.muted}" text-anchor="middle" transform="rotate(-90 12 ${(t + H - b) / 2})">How well it runs (0–100) →</text>`;
+    if (!ticks) s += `<text x="12" y="${(t + H - b) / 2}" font-size="12" fill="${C.muted}" text-anchor="middle" transform="rotate(-90 12 ${(t + H - b) / 2})">${esc(yTitle || 'How well it runs (0–100) →')}</text>`;
     return s + '</svg>';
   },
 };

@@ -1,0 +1,8 @@
+{
+ "note": "Price of ONE extra memory stick (RM), used for the 'add a second stick' upgrade tip. 16GB prices are from Malaysian sources in late 2026 (emarque RAM price guide; ProductNation 30 Oct 2026). 8GB prices are estimates (half the 16GB price). Edit when prices change.",
+ "stick_prices_rm": {
+  "DDR4": {"8": 400, "16": 800},
+  "DDR5": {"8": 500, "16": 1000}
+ },
+ "estimated_sizes_gb": [8]
+}
